@@ -33,7 +33,14 @@ def init_db():
                   file_size INTEGER,
                   file_type TEXT,
                   download_type TEXT,
+                  file_link TEXT,
                   sent_date TEXT)''')
+    
+    # إضافة عمود file_link للجدول الموجود إذا لم يكن موجوداً
+    c.execute("PRAGMA table_info(sent_files)")
+    columns = [column[1] for column in c.fetchall()]
+    if 'file_link' not in columns:
+        c.execute("ALTER TABLE sent_files ADD COLUMN file_link TEXT")
     
     # إنشاء جدول لتخزين الروابط المؤقتة
     c.execute('''CREATE TABLE IF NOT EXISTS temp_urls
@@ -83,11 +90,11 @@ def get_temp_url(temp_id, user_id):
     return result
 
 # تسجيل ملف مرسل للمستخدم
-def log_sent_file(user_id, username, platform, original_url, file_name, file_size, file_type, download_type):
+def log_sent_file(user_id, username, platform, original_url, file_name, file_size, file_type, download_type, file_link=None):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    c.execute("INSERT INTO sent_files (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, sent_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-              (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    c.execute("INSERT INTO sent_files (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, file_link, sent_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, file_link, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     conn.commit()
     conn.close()
 
@@ -367,14 +374,23 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             file_extension = os.path.splitext(file_name)[1].lower()
             
             # إرسال الملف وتسجيل معلوماته
+            sent_message = None
             if audio_only:
                 with open(file_path, 'rb') as audio_file:
-                    await query.message.reply_audio(audio_file)
+                    sent_message = await query.message.reply_audio(audio_file)
                 file_type = "audio"
             else:
                 with open(file_path, 'rb') as video_file:
-                    await query.message.reply_video(video_file)
+                    sent_message = await query.message.reply_video(video_file)
                 file_type = "video"
+
+            # إنشاء رابط الملف المرسل
+            file_link = None
+            if sent_message:
+                if audio_only and sent_message.audio:
+                    file_link = f"https://t.me/c/{str(sent_message.chat.id).replace('-100', '')}/{sent_message.message_id}"
+                elif not audio_only and sent_message.video:
+                    file_link = f"https://t.me/c/{str(sent_message.chat.id).replace('-100', '')}/{sent_message.message_id}"
 
             # تسجيل الملف المرسل في قاعدة البيانات
             log_sent_file(
@@ -385,7 +401,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 file_name, 
                 file_size, 
                 file_type, 
-                download_type
+                download_type,
+                file_link
             )
 
             # تحديث الرسالة لإظهار نجاح التنزيل
@@ -472,7 +489,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     c = conn.cursor()
     
     # جلب آخر 10 ملفات مرسلة للمستخدم
-    c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url 
+    c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link 
                  FROM sent_files 
                  WHERE user_id=? 
                  ORDER BY sent_date DESC 
@@ -492,7 +509,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
         
-        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
             # تنسيق اسم الملف للعرض
             display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
             type_icon = "🎵" if file_type == 'audio' else "🎥"
@@ -501,7 +518,10 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
             archive_message += f"{i}. {type_icon} **{display_name}**\n"
             archive_message += f"   🌐 {platform.upper()}\n"
             archive_message += f"   📁 {formatted_size}\n"
-            archive_message += f"   📅 {sent_date}\n\n"
+            archive_message += f"   📅 {sent_date}\n"
+            if file_link:
+                archive_message += f"   🔗 [رابط الملف]({file_link})\n"
+            archive_message += "\n"
         
         # إرسال الأيقونة مع الرسالة
         if os.path.exists(icon_path):
@@ -519,7 +539,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
         archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
         
-        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
             display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
@@ -527,7 +547,10 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
             archive_message += f"{i}. {type_icon} **{display_name}**\n"
             archive_message += f"   🌐 {platform.upper()}\n"
             archive_message += f"   📁 {formatted_size}\n"
-            archive_message += f"   📅 {sent_date}\n\n"
+            archive_message += f"   📅 {sent_date}\n"
+            if file_link:
+                archive_message += f"   🔗 [رابط الملف]({file_link})\n"
+            archive_message += "\n"
         
         await update.message.reply_text(archive_message, parse_mode='Markdown')
 
