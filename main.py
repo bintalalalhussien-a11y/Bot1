@@ -387,10 +387,16 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # إنشاء رابط الملف المرسل
             file_link = None
             if sent_message:
+                # استخدام تنسيق رابط عام يعمل للجميع
+                chat_id = sent_message.chat.id
+                message_id = sent_message.message_id
+                
                 if audio_only and sent_message.audio:
-                    file_link = f"https://t.me/c/{str(sent_message.chat.id).replace('-100', '')}/{sent_message.message_id}"
+                    # إنشاء رابط مباشر للملف الصوتي
+                    file_link = f"https://t.me/{context.bot.username}?start=file_{chat_id}_{message_id}"
                 elif not audio_only and sent_message.video:
-                    file_link = f"https://t.me/c/{str(sent_message.chat.id).replace('-100', '')}/{sent_message.message_id}"
+                    # إنشاء رابط مباشر للفيديو
+                    file_link = f"https://t.me/{context.bot.username}?start=file_{chat_id}_{message_id}"
 
             # تسجيل الملف المرسل في قاعدة البيانات
             log_sent_file(
@@ -454,6 +460,13 @@ user_start_commands = {}
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
     current_time = datetime.now().timestamp()
+
+    # التحقق من معاملات البدء (للوصول للملفات)
+    if context.args:
+        arg = context.args[0]
+        if arg.startswith('file_'):
+            await handle_file_access(update, context, arg)
+            return
 
     # التحقق من تكرار أمر البدء
     if user_id in user_start_commands:
@@ -563,6 +576,106 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
             archive_message += "\n"
 
         await update.message.reply_text(archive_message, parse_mode='Markdown')
+
+# معالج الوصول للملفات من خلال الروابط
+async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE, file_arg: str):
+    try:
+        # تحليل معاملات الملف: file_chat_id_message_id
+        parts = file_arg.split('_')
+        if len(parts) != 3:
+            await update.message.reply_text("❌ رابط الملف غير صالح.")
+            return
+
+        _, chat_id, message_id = parts
+        chat_id = int(chat_id)
+        message_id = int(message_id)
+
+        # البحث عن معلومات الملف في قاعدة البيانات
+        conn = sqlite3.connect('downloads.db')
+        c = conn.cursor()
+        
+        # البحث باستخدام رابط الملف
+        c.execute("""SELECT file_name, file_type, platform, original_url 
+                     FROM sent_files 
+                     WHERE file_link LIKE ? 
+                     ORDER BY sent_date DESC 
+                     LIMIT 1""", (f"%{chat_id}_{message_id}%",))
+        
+        file_info = c.fetchone()
+        conn.close()
+
+        if not file_info:
+            await update.message.reply_text("❌ لم يتم العثور على معلومات الملف.")
+            return
+
+        file_name, file_type, platform, original_url = file_info
+
+        try:
+            # محاولة إعادة إرسال الملف من الرسالة الأصلية
+            original_message = await context.bot.forward_message(
+                chat_id=update.message.chat.id,
+                from_chat_id=chat_id,
+                message_id=message_id
+            )
+            
+            type_icon = "🎵" if file_type == 'audio' else "🎥"
+            await update.message.reply_text(
+                f"{type_icon} تم العثور على الملف:\n"
+                f"📁 {file_name}\n"
+                f"🌐 من: {platform.upper()}\n\n"
+                f"تم إعادة إرسال الملف أعلاه ⬆️"
+            )
+
+        except Exception as forward_error:
+            logger.error(f"Error forwarding file: {forward_error}")
+            
+            # إذا فشل إعادة الإرسال، نقوم بإعادة تنزيل الملف
+            await update.message.reply_text(
+                f"⏳ جاري إعادة تنزيل الملف...\n"
+                f"📁 {file_name}\n"
+                f"🌐 من: {platform.upper()}"
+            )
+            
+            # إعادة تنزيل الملف
+            try:
+                platform = detect_platform(original_url)
+                if not platform:
+                    await update.message.reply_text("❌ فشل في تحديد المنصة لإعادة التنزيل.")
+                    return
+
+                audio_only = (file_type == 'audio')
+                file_path = None
+                
+                if platform == 'youtube':
+                    file_path = download_youtube(original_url, audio_only)
+                elif platform == 'twitter':
+                    file_path = download_twitter(original_url, audio_only)
+                elif platform == 'facebook':
+                    file_path = download_facebook(original_url, audio_only)
+
+                if file_path and os.path.exists(file_path):
+                    # إرسال الملف المُعاد تنزيله
+                    if audio_only:
+                        with open(file_path, 'rb') as audio_file:
+                            await update.message.reply_audio(audio_file)
+                    else:
+                        with open(file_path, 'rb') as video_file:
+                            await update.message.reply_video(video_file)
+                    
+                    # حذف الملف المؤقت
+                    os.remove(file_path)
+                    
+                    await update.message.reply_text("✅ تم إعادة تنزيل وإرسال الملف بنجاح!")
+                else:
+                    await update.message.reply_text("❌ فشل في إعادة تنزيل الملف. قد يكون الرابط غير متاح.")
+                    
+            except Exception as redownload_error:
+                logger.error(f"Error redownloading file: {redownload_error}")
+                await update.message.reply_text("❌ فشل في إعادة تنزيل الملف. قد يكون الرابط الأصلي غير متاح.")
+
+    except Exception as e:
+        logger.error(f"Error in file access: {e}")
+        await update.message.reply_text("❌ حدث خطأ أثناء محاولة الوصول للملف.")
 
 # أمر الإحصائيات (للمشرف فقط)
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
