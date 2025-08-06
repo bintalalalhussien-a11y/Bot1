@@ -195,47 +195,102 @@ def download_twitter(url, audio_only=False):
 
 # تنزيل من فيسبوك
 def download_facebook(url, audio_only=False):
+    # محاولة تحويل رابط فيسبوك إلى تنسيق أفضل
+    if 'fb.watch' in url or 'facebook.com/watch' in url:
+        # استخراج معرف الفيديو من الرابط
+        video_id = None
+        if 'fb.watch' in url:
+            video_id = url.split('/')[-1]
+        elif 'v=' in url:
+            video_id = url.split('v=')[1].split('&')[0]
+        
+        if video_id:
+            url = f"https://www.facebook.com/watch?v={video_id}"
+    
     if audio_only:
         ydl_opts = {
             'format': 'bestaudio[ext=m4a]/bestaudio/worst',
-            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
+            'outtmpl': 'downloads/facebook_%(id)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'http_headers': {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'DNT': '1',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1'
             },
             'cookiefile': None,
-            'extract_flat': False
+            'extract_flat': False,
+            'no_check_certificate': True,
+            'ignoreerrors': False,
+            'retries': 3,
+            'socket_timeout': 30
         }
     else:
         ydl_opts = {
             'format': 'best[height<=720]/best[height<=480]/worst',
-            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
+            'outtmpl': 'downloads/facebook_%(id)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'http_headers': {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'DNT': '1',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1'
             },
             'cookiefile': None,
-            'extract_flat': False
+            'extract_flat': False,
+            'no_check_certificate': True,
+            'ignoreerrors': False,
+            'retries': 3,
+            'socket_timeout': 30
         }
 
     with YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info)
-        return filename
+        try:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+            return filename
+        except Exception as e:
+            # محاولة أخرى بخيارات مختلفة
+            logger.warning(f"Facebook download failed, trying alternative method: {e}")
+            
+            # محاولة أخرى مع إعدادات مبسطة
+            simple_opts = {
+                'format': 'worst' if audio_only else 'worst[height<=480]/worst',
+                'outtmpl': 'downloads/facebook_%(id)s.%(ext)s',
+                'quiet': True,
+                'no_warnings': True,
+                'user_agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+                'no_check_certificate': True,
+                'ignoreerrors': False
+            }
+            
+            with YoutubeDL(simple_opts) as simple_ydl:
+                info = simple_ydl.extract_info(url, download=True)
+                filename = simple_ydl.prepare_filename(info)
+                return filename
 
 # تحديد المنصة من الرابط
 def detect_platform(url):
     domain = urlparse(url).netloc.lower()
+    url_lower = url.lower()
 
     if 'youtube.com' in domain or 'youtu.be' in domain:
         return 'youtube'
     elif 'twitter.com' in domain or 'x.com' in domain:
         return 'twitter'
-    elif 'facebook.com' in domain or 'fb.com' in domain or 'fb.watch' in domain:
+    elif ('facebook.com' in domain or 'fb.com' in domain or 'fb.watch' in domain or 
+          'm.facebook.com' in domain or 'mobile.facebook.com' in domain or
+          'www.facebook.com' in domain or 'fb.me' in domain):
         return 'facebook'
     else:
         return None
@@ -437,8 +492,17 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 error_message += " هذا فيديو خاص ولا يمكن تنزيله."
             elif "This tweet is unavailable" in str(download_error):
                 error_message += " هذا التغريد غير متاح أو تم حذفه."
-            elif platform == 'facebook' and "login" in str(download_error).lower():
-                error_message += " يتطلب هذا الفيديو تسجيل دخول إلى فيسبوك."
+            elif platform == 'facebook':
+                if "login" in str(download_error).lower():
+                    error_message += " يتطلب هذا الفيديو تسجيل دخول إلى فيسبوك."
+                elif "Cannot parse data" in str(download_error):
+                    error_message += " فيسبوك غيّر تنسيق البيانات. جاري محاولة طرق بديلة..."
+                elif "Video unavailable" in str(download_error):
+                    error_message += " الفيديو غير متاح أو تم حذفه من فيسبوك."
+                elif "private" in str(download_error).lower():
+                    error_message += " هذا فيديو خاص ولا يمكن الوصول إليه."
+                else:
+                    error_message += " مشكلة في الوصول لفيديو فيسبوك. قد يكون محمي أو يتطلب تسجيل دخول."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
