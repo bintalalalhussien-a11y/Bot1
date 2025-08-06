@@ -24,6 +24,10 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS downloads
                  (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
     
+    # إنشاء جدول لتخزين الروابط المؤقتة
+    c.execute('''CREATE TABLE IF NOT EXISTS temp_urls
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, url TEXT, platform TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+    
     # إضافة عمود download_type إذا لم يكن موجوداً
     try:
         c.execute("ALTER TABLE downloads ADD COLUMN download_type TEXT DEFAULT 'video'")
@@ -34,6 +38,40 @@ def init_db():
     conn.close()
 
 init_db()
+
+# تخزين رابط مؤقت وإرجاع المعرف
+def store_temp_url(user_id, url, platform):
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # حذف الروابط القديمة (أكثر من ساعة)
+    c.execute("DELETE FROM temp_urls WHERE created_at < datetime('now', '-1 hour')")
+    
+    # إدراج الرابط الجديد
+    c.execute("INSERT INTO temp_urls (user_id, url, platform) VALUES (?, ?, ?)", (user_id, url, platform))
+    temp_id = c.lastrowid
+    
+    conn.commit()
+    conn.close()
+    
+    return temp_id
+
+# استرداد رابط مؤقت
+def get_temp_url(temp_id, user_id):
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("SELECT url, platform FROM temp_urls WHERE id=? AND user_id=?", (temp_id, user_id))
+    result = c.fetchone()
+    
+    if result:
+        # حذف الرابط بعد الاستخدام
+        c.execute("DELETE FROM temp_urls WHERE id=?", (temp_id,))
+        conn.commit()
+    
+    conn.close()
+    
+    return result
 
 def log_download(user_id, username, platform, url, download_type='video'):
     conn = sqlite3.connect('downloads.db')
@@ -82,19 +120,35 @@ def download_youtube(url, audio_only=False):
 def download_twitter(url, audio_only=False):
     if audio_only:
         ydl_opts = {
-            'format': 'bestaudio[ext=m4a]/bestaudio',
-            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'format': 'bestaudio[ext=m4a]/bestaudio/worst',
+            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            },
+            'extractor_args': {
+                'twitter': {
+                    'api': ['syndication']
+                }
+            }
         }
     else:
         ydl_opts = {
-            'format': 'best[height<=720]/best',
-            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'format': 'best[height<=720]/best[height<=480]/worst',
+            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            },
+            'extractor_args': {
+                'twitter': {
+                    'api': ['syndication']
+                }
+            }
         }
 
     with YoutubeDL(ydl_opts) as ydl:
@@ -106,19 +160,29 @@ def download_twitter(url, audio_only=False):
 def download_facebook(url, audio_only=False):
     if audio_only:
         ydl_opts = {
-            'format': 'bestaudio[ext=m4a]/bestaudio',
-            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'format': 'bestaudio[ext=m4a]/bestaudio/worst',
+            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            },
+            'cookiefile': None,
+            'extract_flat': False
         }
     else:
         ydl_opts = {
-            'format': 'best[height<=720]/best',
-            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'format': 'best[height<=720]/best[height<=480]/worst',
+            'outtmpl': 'downloads/%(uploader)s_%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            },
+            'cookiefile': None,
+            'extract_flat': False
         }
 
     with YoutubeDL(ydl_opts) as ydl:
@@ -188,11 +252,14 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر أو فيسبوك.")
             return
 
-        # إنشاء أزرار الاختيار
+        # تخزين الرابط مؤقتاً والحصول على معرف قصير
+        temp_id = store_temp_url(user.id, url, platform)
+        
+        # إنشاء أزرار الاختيار باستخدام المعرف المؤقت
         keyboard = [
             [
-                InlineKeyboardButton("🎥 فيديو", callback_data=f"video_{platform}_{url}"),
-                InlineKeyboardButton("🎵 صوت فقط", callback_data=f"audio_{platform}_{url}")
+                InlineKeyboardButton("🎥 فيديو", callback_data=f"video_{temp_id}"),
+                InlineKeyboardButton("🎵 صوت فقط", callback_data=f"audio_{temp_id}")
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
@@ -215,16 +282,24 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = query.from_user
     data = query.data
     
-    # تحليل البيانات: download_type_platform_url
-    parts = data.split('_', 2)
-    if len(parts) != 3:
+    # تحليل البيانات: download_type_temp_id
+    parts = data.split('_', 1)
+    if len(parts) != 2:
         await query.edit_message_text("❌ خطأ في البيانات المرسلة.")
         return
     
-    download_type, platform, original_url = parts
+    download_type, temp_id = parts
     audio_only = (download_type == 'audio')
     
     try:
+        # استرداد الرابط من قاعدة البيانات
+        temp_url_data = get_temp_url(int(temp_id), user.id)
+        if not temp_url_data:
+            await query.edit_message_text("❌ انتهت صلاحية الرابط. الرجاء إرسال الرابط مرة أخرى.")
+            return
+        
+        original_url, platform = temp_url_data
+        
         # حل الروابط القصيرة
         url = resolve_short_url(original_url)
         
@@ -280,11 +355,22 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             error_message = f"❌ فشل في تنزيل {type_text} من {platform}."
             
             if "Unable to extract" in str(download_error):
-                error_message += " قد يكون الرابط محمي أو غير متاح حالياً."
+                if platform == 'facebook':
+                    error_message += " قد يكون الفيديو محمي أو يتطلب تسجيل دخول."
+                elif platform == 'twitter':
+                    error_message += " قد يكون التغريد محمي أو محذوف."
+                else:
+                    error_message += " قد يكون الرابط محمي أو غير متاح حالياً."
             elif "HTTP Error 403" in str(download_error):
                 error_message += " الوصول مرفوض من المنصة."
             elif "HTTP Error 404" in str(download_error):
                 error_message += " الفيديو غير موجود أو تم حذفه."
+            elif "Private video" in str(download_error):
+                error_message += " هذا فيديو خاص ولا يمكن تنزيله."
+            elif "This tweet is unavailable" in str(download_error):
+                error_message += " هذا التغريد غير متاح أو تم حذفه."
+            elif platform == 'facebook' and "login" in str(download_error).lower():
+                error_message += " يتطلب هذا الفيديو تسجيل دخول إلى فيسبوك."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
             
