@@ -17,22 +17,31 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# إعداد قاعدة البيانات لتسجيل التنزيلات
+# إعداد قاعدة البيانات لتسجيل التنزيلات والملفات المرسلة
 def init_db():
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS downloads
-                 (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
+    
+    # جدول الملفات المرسلة للمستخدمين
+    c.execute('''CREATE TABLE IF NOT EXISTS sent_files
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  user_id INTEGER, 
+                  username TEXT, 
+                  platform TEXT, 
+                  original_url TEXT,
+                  file_name TEXT,
+                  file_size INTEGER,
+                  file_type TEXT,
+                  download_type TEXT,
+                  sent_date TEXT)''')
     
     # إنشاء جدول لتخزين الروابط المؤقتة
     c.execute('''CREATE TABLE IF NOT EXISTS temp_urls
                  (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, url TEXT, platform TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     
-    # إضافة عمود download_type إذا لم يكن موجوداً
-    try:
-        c.execute("ALTER TABLE downloads ADD COLUMN download_type TEXT DEFAULT 'video'")
-    except sqlite3.OperationalError:
-        pass  # العمود موجود بالفعل
+    # الاحتفاظ بالجدول القديم للتوافق
+    c.execute('''CREATE TABLE IF NOT EXISTS downloads
+                 (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
     
     conn.commit()
     conn.close()
@@ -73,6 +82,16 @@ def get_temp_url(temp_id, user_id):
     
     return result
 
+# تسجيل ملف مرسل للمستخدم
+def log_sent_file(user_id, username, platform, original_url, file_name, file_size, file_type, download_type):
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    c.execute("INSERT INTO sent_files (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, sent_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              (user_id, username, platform, original_url, file_name, file_size, file_type, download_type, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+
+# للتوافق مع الكود القديم
 def log_download(user_id, username, platform, url, download_type='video'):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
@@ -80,6 +99,17 @@ def log_download(user_id, username, platform, url, download_type='video'):
               (user_id, username, platform, url, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), download_type))
     conn.commit()
     conn.close()
+
+# تنسيق حجم الملف
+def format_file_size(size_bytes):
+    if size_bytes == 0:
+        return "0 B"
+    size_names = ["B", "KB", "MB", "GB"]
+    i = 0
+    while size_bytes >= 1024 and i < len(size_names) - 1:
+        size_bytes /= 1024.0
+        i += 1
+    return f"{size_bytes:.1f} {size_names[i]}"
 
 # معالجة الروابط القصيرة
 def resolve_short_url(url):
@@ -332,16 +362,31 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     os.remove(file_path)
                 return
 
-            # إرسال الملف
+            # الحصول على معلومات الملف
+            file_name = os.path.basename(file_path)
+            file_extension = os.path.splitext(file_name)[1].lower()
+            
+            # إرسال الملف وتسجيل معلوماته
             if audio_only:
                 with open(file_path, 'rb') as audio_file:
                     await query.message.reply_audio(audio_file)
+                file_type = "audio"
             else:
                 with open(file_path, 'rb') as video_file:
                     await query.message.reply_video(video_file)
+                file_type = "video"
 
-            # تسجيل التنزيل في قاعدة البيانات
-            log_download(user.id, user.username, platform, original_url, download_type)
+            # تسجيل الملف المرسل في قاعدة البيانات
+            log_sent_file(
+                user.id, 
+                user.username, 
+                platform, 
+                original_url, 
+                file_name, 
+                file_size, 
+                file_type, 
+                download_type
+            )
 
             # تحديث الرسالة لإظهار نجاح التنزيل
             await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!")
@@ -426,14 +471,18 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
     
-    # جلب آخر 10 تنزيلات للمستخدم
-    c.execute("SELECT platform, url, download_date, download_type FROM downloads WHERE user_id=? ORDER BY download_date DESC LIMIT 10", (user.id,))
-    downloads = c.fetchall()
+    # جلب آخر 10 ملفات مرسلة للمستخدم
+    c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url 
+                 FROM sent_files 
+                 WHERE user_id=? 
+                 ORDER BY sent_date DESC 
+                 LIMIT 10""", (user.id,))
+    sent_files = c.fetchall()
     
     conn.close()
     
-    if not downloads:
-        await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي فيديوهات بعد.")
+    if not sent_files:
+        await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي ملفات بعد.")
         return
     
     # إنشاء أيقونة الأرشيف
@@ -441,15 +490,18 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         create_archive_icon()
         icon_path = 'archive_icon.png'
         
-        archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
+        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
         
-        for i, (platform, url, date, download_type) in enumerate(downloads, 1):
-            # تقصير الرابط للعرض
-            display_url = url[:50] + "..." if len(url) > 50 else url
-            type_icon = "🎵" if download_type == 'audio' else "🎥"
-            archive_message += f"{i}. {type_icon} **{platform.upper()}**\n"
-            archive_message += f"   🔗 {display_url}\n"
-            archive_message += f"   📅 {date}\n\n"
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
+            # تنسيق اسم الملف للعرض
+            display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
+            type_icon = "🎵" if file_type == 'audio' else "🎥"
+            formatted_size = format_file_size(file_size)
+            
+            archive_message += f"{i}. {type_icon} **{display_name}**\n"
+            archive_message += f"   🌐 {platform.upper()}\n"
+            archive_message += f"   📁 {formatted_size}\n"
+            archive_message += f"   📅 {sent_date}\n\n"
         
         # إرسال الأيقونة مع الرسالة
         if os.path.exists(icon_path):
@@ -465,14 +517,17 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.error(f"Error creating archive icon: {e}")
         # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
-        archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
+        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
         
-        for i, (platform, url, date, download_type) in enumerate(downloads, 1):
-            display_url = url[:50] + "..." if len(url) > 50 else url
-            type_icon = "🎵" if download_type == 'audio' else "🎥"
-            archive_message += f"{i}. {type_icon} **{platform.upper()}**\n"
-            archive_message += f"   🔗 {display_url}\n"
-            archive_message += f"   📅 {date}\n\n"
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
+            display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
+            type_icon = "🎵" if file_type == 'audio' else "🎥"
+            formatted_size = format_file_size(file_size)
+            
+            archive_message += f"{i}. {type_icon} **{display_name}**\n"
+            archive_message += f"   🌐 {platform.upper()}\n"
+            archive_message += f"   📁 {formatted_size}\n"
+            archive_message += f"   📅 {sent_date}\n\n"
         
         await update.message.reply_text(archive_message, parse_mode='Markdown')
 
@@ -489,30 +544,44 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
 
-    # إحصائيات عامة
-    c.execute("SELECT COUNT(*) FROM downloads")
-    total_downloads = c.fetchone()[0]
+    # إحصائيات الملفات المرسلة
+    c.execute("SELECT COUNT(*) FROM sent_files")
+    total_sent_files = c.fetchone()[0]
 
-    c.execute("SELECT COUNT(DISTINCT user_id) FROM downloads")
-    total_users = c.fetchone()[0]
+    c.execute("SELECT COUNT(DISTINCT user_id) FROM sent_files")
+    total_users_sent = c.fetchone()[0]
 
-    # إحصائيات حسب المنصة
+    # إحصائيات حسب المنصة من الملفات المرسلة
     platforms = ['youtube', 'twitter', 'facebook']
     platform_stats = {}
 
     for platform in platforms:
-        c.execute("SELECT COUNT(*) FROM downloads WHERE platform=?", (platform,))
+        c.execute("SELECT COUNT(*) FROM sent_files WHERE platform=?", (platform,))
         platform_stats[platform] = c.fetchone()[0]
+
+    # إحصائيات حسب نوع الملف
+    c.execute("SELECT file_type, COUNT(*) FROM sent_files GROUP BY file_type")
+    file_type_stats = dict(c.fetchall())
+
+    # إجمالي حجم الملفات المرسلة
+    c.execute("SELECT SUM(file_size) FROM sent_files")
+    total_size = c.fetchone()[0] or 0
 
     conn.close()
 
     # إنشاء رسالة الإحصائيات
     stats_message = f"📊 إحصائيات البوت:\n\n"
-    stats_message += f"إجمالي التنزيلات: {total_downloads}\n"
-    stats_message += f"عدد المستخدمين: {total_users}\n\n"
-    stats_message += "التنزيلات حسب المنصة:\n"
+    stats_message += f"📁 إجمالي الملفات المرسلة: {total_sent_files}\n"
+    stats_message += f"👥 عدد المستخدمين النشطين: {total_users_sent}\n"
+    stats_message += f"💾 إجمالي حجم الملفات: {format_file_size(total_size)}\n\n"
+    stats_message += "📈 الملفات حسب المنصة:\n"
     for platform, count in platform_stats.items():
         stats_message += f"- {platform.capitalize()}: {count}\n"
+    
+    stats_message += "\n🎬 الملفات حسب النوع:\n"
+    for file_type, count in file_type_stats.items():
+        type_icon = "🎵" if file_type == 'audio' else "🎥"
+        stats_message += f"- {type_icon} {file_type.capitalize()}: {count}\n"
 
     await update.message.reply_text(stats_message)
 
