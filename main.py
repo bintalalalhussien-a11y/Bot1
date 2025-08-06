@@ -6,7 +6,6 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from yt_dlp import YoutubeDL
 import requests
-from instaloader import Instaloader, Post
 import sqlite3
 from urllib.parse import urlparse, parse_qs
 
@@ -68,75 +67,7 @@ def download_youtube(url, audio_only=False):
             filename = os.path.splitext(filename)[0] + '.mp3'
         return filename
 
-# تنزيل من إنستغرام
-def download_instagram(url, audio_only=False):
-    L = Instaloader()
-    try:
-        L.load_session_from_file('YOUR_INSTAGRAM_USERNAME')
-    except:
-        pass
-        
-    L.save_metadata = False
-    L.download_pictures = False
-    L.download_videos = not audio_only
-    L.download_geotags = False
-    L.download_comments = False
-    L.save_metadata = False
-    L.request_timeout = 30
-    L.sleep = True
-    L.delay_after_request = 5
 
-    try:
-        shortcode = re.search(r'instagram\.com\/(?:p|reel)\/([^\/]+)', url)
-        if not shortcode:
-            raise ValueError("رابط إنستغرام غير صالح")
-        
-        post = Post.from_shortcode(L.context, shortcode.group(1))
-        L.download_post(post, target='downloads')
-
-        if audio_only:
-            video_path = f"downloads/{post.owner_username}/{post.shortcode}.mp4"
-            audio_path = f"downloads/{post.owner_username}/{post.shortcode}.mp3"
-            os.system(f"ffmpeg -i {video_path} -vn -acodec libmp3lame -ab 192k {audio_path}")
-            return audio_path
-        return f"downloads/{post.owner_username}/{post.shortcode}.mp4"
-    except Exception as e:
-        import time
-        time.sleep(60)
-        raise Exception(f"فشل تنزيل من إنستغرام: {str(e)}")
-
-# تنزيل من تيك توك
-def download_tiktok(url, audio_only=False):
-    try:
-        resolved_url = resolve_short_url(url)
-        video_id = re.search(r'/video/(\d+)', resolved_url)
-        if not video_id:
-            raise ValueError("رابط تيك توك غير صالح")
-        
-        # استخدام youtube-dl مع إعدادات محدثة
-        ydl_opts = {
-            'format': 'best',
-            'outtmpl': f'downloads/tiktok_{video_id.group(1)}.%(ext)s',
-            'quiet': True,
-            'referer': 'https://www.tiktok.com/',
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
-        
-        if audio_only:
-            ydl_opts['postprocessors'] = [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'mp3',
-                'preferredquality': '192',
-            }]
-
-        with YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(resolved_url, download=True)
-            filename = ydl.prepare_filename(info)
-            if audio_only:
-                filename = os.path.splitext(filename)[0] + '.mp3'
-            return filename
-    except Exception as e:
-        raise Exception(f"فشل تنزيل من تيك توك: {str(e)}")
 
 # تنزيل من تويتر
 def download_twitter(url, audio_only=False):
@@ -190,10 +121,6 @@ def detect_platform(url):
 
     if 'youtube.com' in domain or 'youtu.be' in domain:
         return 'youtube'
-    elif 'instagram.com' in domain:
-        return 'instagram'
-    elif 'tiktok.com' in domain or 'vm.tiktok.com' in domain:
-        return 'tiktok'
     elif 'twitter.com' in domain or 'x.com' in domain:
         return 'twitter'
     elif 'facebook.com' in domain or 'fb.com' in domain or 'fb.watch' in domain:
@@ -223,7 +150,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         platform = detect_platform(url)
 
         if not platform:
-            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، إنستغرام، تيك توك، تويتر أو فيسبوك.")
+            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر أو فيسبوك.")
             return
 
         # تحقق إذا كان المستخدم يريد الصوت فقط
@@ -237,10 +164,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             if platform == 'youtube':
                 file_path = download_youtube(url, audio_only)
-            elif platform == 'instagram':
-                file_path = download_instagram(url, audio_only)
-            elif platform == 'tiktok':
-                file_path = download_tiktok(url, audio_only)
             elif platform == 'twitter':
                 file_path = download_twitter(url, audio_only)
             elif platform == 'facebook':
@@ -304,7 +227,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
-        "- يوتيوب\n- إنستغرام\n- تيك توك\n- تويتر\n- فيسبوك\n\n"
+        "- يوتيوب\n- تويتر\n- فيسبوك\n\n"
         "لتنزيل الصوت فقط، أضف كلمة 'صوت' أو 'audio' إلى رسالتك.\n\n"
         "المطور: @YourUsername"
     )
@@ -330,7 +253,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_users = c.fetchone()[0]
 
     # إحصائيات حسب المنصة
-    platforms = ['youtube', 'instagram', 'tiktok', 'twitter', 'facebook']
+    platforms = ['youtube', 'twitter', 'facebook']
     platform_stats = {}
 
     for platform in platforms:
