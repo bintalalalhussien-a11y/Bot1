@@ -390,7 +390,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 # استخدام تنسيق رابط عام يعمل للجميع
                 chat_id = sent_message.chat.id
                 message_id = sent_message.message_id
-                
+
                 if audio_only and sent_message.audio:
                     # إنشاء رابط مباشر للملف الصوتي
                     file_link = f"https://t.me/{context.bot.username}?start=file_{chat_id}_{message_id}"
@@ -501,12 +501,12 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
 
-    # جلب آخر 10 ملفات مرسلة للمستخدم
+    # جلب آخر 20 ملفات مرسلة للمستخدم
     c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link 
                  FROM sent_files 
                  WHERE user_id=? 
                  ORDER BY sent_date DESC 
-                 LIMIT 10""", (user.id,))
+                 LIMIT 20""", (user.id,))
     sent_files = c.fetchall()
 
     conn.close()
@@ -520,7 +520,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         create_archive_icon()
         icon_path = 'archive_icon.png'
 
-        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
+        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 20 ملف):\n\n"
 
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
             # تنسيق اسم الملف للعرض
@@ -555,7 +555,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.error(f"Error creating archive icon: {e}")
         # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
-        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
+        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 20 ملف):\n\n"
 
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
             display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
@@ -593,14 +593,14 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # البحث عن معلومات الملف في قاعدة البيانات
         conn = sqlite3.connect('downloads.db')
         c = conn.cursor()
-        
+
         # البحث باستخدام رابط الملف
         c.execute("""SELECT file_name, file_type, platform, original_url 
                      FROM sent_files 
                      WHERE file_link LIKE ? 
                      ORDER BY sent_date DESC 
                      LIMIT 1""", (f"%{chat_id}_{message_id}%",))
-        
+
         file_info = c.fetchone()
         conn.close()
 
@@ -617,7 +617,7 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
                 from_chat_id=chat_id,
                 message_id=message_id
             )
-            
+
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             await update.message.reply_text(
                 f"{type_icon} تم العثور على الملف:\n"
@@ -628,14 +628,14 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
         except Exception as forward_error:
             logger.error(f"Error forwarding file: {forward_error}")
-            
+
             # إذا فشل إعادة الإرسال، نقوم بإعادة تنزيل الملف
             await update.message.reply_text(
                 f"⏳ جاري إعادة تنزيل الملف...\n"
                 f"📁 {file_name}\n"
                 f"🌐 من: {platform.upper()}"
             )
-            
+
             # إعادة تنزيل الملف
             try:
                 platform = detect_platform(original_url)
@@ -645,7 +645,7 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
                 audio_only = (file_type == 'audio')
                 file_path = None
-                
+
                 if platform == 'youtube':
                     file_path = download_youtube(original_url, audio_only)
                 elif platform == 'twitter':
@@ -661,14 +661,14 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
                     else:
                         with open(file_path, 'rb') as video_file:
                             await update.message.reply_video(video_file)
-                    
+
                     # حذف الملف المؤقت
                     os.remove(file_path)
-                    
+
                     await update.message.reply_text("✅ تم إعادة تنزيل وإرسال الملف بنجاح!")
                 else:
                     await update.message.reply_text("❌ فشل في إعادة تنزيل الملف. قد يكون الرابط غير متاح.")
-                    
+
             except Exception as redownload_error:
                 logger.error(f"Error redownloading file: {redownload_error}")
                 await update.message.reply_text("❌ فشل في إعادة تنزيل الملف. قد يكون الرابط الأصلي غير متاح.")
@@ -682,8 +682,8 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
 
     # تحقق إذا كان المستخدم مشرفًا (يمكنك تعديل الشرط حسب الحاجة)
-    YOUR_ADMIN_USER_ID = 123456789  # استبدل بقيمة ID حسابك
-    if user.id != 7378995491:
+    YOUR_ADMIN_USER_ID = 7378995491 # استبدل بقيمة ID حسابك
+    if user.id != YOUR_ADMIN_USER_ID:
         await update.message.reply_text("❌ هذا الأمر متاح للمشرفين فقط.")
         return
 
