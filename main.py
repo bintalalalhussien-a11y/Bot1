@@ -21,17 +21,24 @@ def init_db():
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS downloads
-                 (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT)''')
+                 (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
+    
+    # إضافة عمود download_type إذا لم يكن موجوداً
+    try:
+        c.execute("ALTER TABLE downloads ADD COLUMN download_type TEXT DEFAULT 'video'")
+    except sqlite3.OperationalError:
+        pass  # العمود موجود بالفعل
+    
     conn.commit()
     conn.close()
 
 init_db()
 
-def log_download(user_id, username, platform, url):
+def log_download(user_id, username, platform, url, download_type='video'):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    c.execute("INSERT INTO downloads VALUES (?, ?, ?, ?, ?)",
-              (user_id, username, platform, url, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    c.execute("INSERT INTO downloads VALUES (?, ?, ?, ?, ?, ?)",
+              (user_id, username, platform, url, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), download_type))
     conn.commit()
     conn.close()
 
@@ -46,73 +53,76 @@ def resolve_short_url(url):
 
 # تنزيل من اليوتيوب
 def download_youtube(url, audio_only=False):
-    ydl_opts = {
-        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
-        'outtmpl': 'downloads/%(title)s.%(ext)s',
-        'quiet': True,
-        'no_warnings': True,
-        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-    }
     if audio_only:
-        ydl_opts['postprocessors'] = [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '192',
-        }]
+        ydl_opts = {
+            'format': 'bestaudio[ext=m4a]/bestaudio',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
+    else:
+        ydl_opts = {
+            'format': 'best[height<=720]/best',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
 
     with YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
         filename = ydl.prepare_filename(info)
-        if audio_only:
-            filename = os.path.splitext(filename)[0] + '.mp3'
         return filename
 
 
 
 # تنزيل من تويتر
 def download_twitter(url, audio_only=False):
-    ydl_opts = {
-        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
-        'outtmpl': 'downloads/%(title)s.%(ext)s',
-        'quiet': True,
-        'no_warnings': True,
-        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-    }
     if audio_only:
-        ydl_opts['postprocessors'] = [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '192',
-        }]
+        ydl_opts = {
+            'format': 'bestaudio[ext=m4a]/bestaudio',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
+    else:
+        ydl_opts = {
+            'format': 'best[height<=720]/best',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
 
     with YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
         filename = ydl.prepare_filename(info)
-        if audio_only:
-            filename = os.path.splitext(filename)[0] + '.mp3'
         return filename
 
 # تنزيل من فيسبوك
 def download_facebook(url, audio_only=False):
-    ydl_opts = {
-        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
-        'outtmpl': 'downloads/%(title)s.%(ext)s',
-        'quiet': True,
-        'no_warnings': True,
-        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-    }
     if audio_only:
-        ydl_opts['postprocessors'] = [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '192',
-        }]
+        ydl_opts = {
+            'format': 'bestaudio[ext=m4a]/bestaudio',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
+    else:
+        ydl_opts = {
+            'format': 'best[height<=720]/best',
+            'outtmpl': 'downloads/%(title)s.%(ext)s',
+            'quiet': True,
+            'no_warnings': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        }
 
     with YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
         filename = ydl.prepare_filename(info)
-        if audio_only:
-            filename = os.path.splitext(filename)[0] + '.mp3'
         return filename
 
 # تحديد المنصة من الرابط
@@ -192,7 +202,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await update.message.reply_video(video_file)
 
             # تسجيل التنزيل في قاعدة البيانات
-            log_download(user.id, user.username, platform, original_url)
+            download_type = 'audio' if audio_only else 'video'
+            log_download(user.id, user.username, platform, original_url, download_type)
 
             # حذف الملف بعد الإرسال
             if os.path.exists(file_path):
@@ -228,9 +239,38 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
         "- يوتيوب\n- تويتر\n- فيسبوك\n\n"
-        "لتنزيل الصوت فقط، أضف كلمة 'صوت' أو 'audio' إلى رسالتك.\n\n"
+        "🎵 **لتنزيل الصوت فقط:** أضف كلمة 'صوت' أو 'audio' إلى رسالتك.\n\n"
+        "📂 **لعرض أرشيفك:** اكتب /archive\n\n"
         "المطور: @YourUsername"
     )
+
+# أمر أرشيف المستخدم
+async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # جلب آخر 10 تنزيلات للمستخدم
+    c.execute("SELECT platform, url, download_date FROM downloads WHERE user_id=? ORDER BY download_date DESC LIMIT 10", (user.id,))
+    downloads = c.fetchall()
+    
+    conn.close()
+    
+    if not downloads:
+        await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي فيديوهات بعد.")
+        return
+    
+    archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
+    
+    for i, (platform, url, date) in enumerate(downloads, 1):
+        # تقصير الرابط للعرض
+        display_url = url[:50] + "..." if len(url) > 50 else url
+        archive_message += f"{i}. **{platform.upper()}**\n"
+        archive_message += f"   🔗 {display_url}\n"
+        archive_message += f"   📅 {date}\n\n"
+    
+    await update.message.reply_text(archive_message, parse_mode='Markdown')
 
 # أمر الإحصائيات (للمشرف فقط)
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -284,6 +324,7 @@ def main():
 
     # الأوامر
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("archive", my_archive))
     application.add_handler(CommandHandler("stats", stats))
 
     # معالجة الرسائل
