@@ -247,7 +247,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # تحقق إذا كان المستخدم مشرفًا (يمكنك تعديل الشرط حسب الحاجة)
     YOUR_ADMIN_USER_ID = 123456789  # استبدل بقيمة ID حسابك
-    if user.id != YOUR_ADMIN_USER_ID:
+    if user.id != 7378995491:
         await update.message.reply_text("❌ هذا الأمر متاح للمشرفين فقط.")
         return
 
