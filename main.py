@@ -416,7 +416,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "- يوتيوب\n- تويتر\n- فيسبوك\n\n"
         "🎵 **لتنزيل الصوت فقط:** أضف كلمة 'صوت' أو 'audio' إلى رسالتك.\n\n"
         "📂 **لعرض أرشيفك:** اكتب /archive\n\n"
-        "المطور: @YourUsername"
+        "المطور: @queex221"
     )
 
 # أمر أرشيف المستخدم
