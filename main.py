@@ -48,10 +48,11 @@ def resolve_short_url(url):
 # تنزيل من اليوتيوب
 def download_youtube(url, audio_only=False):
     ydl_opts = {
-        'format': 'bestvideo+bestaudio/best' if not audio_only else 'bestaudio/best',
+        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
         'outtmpl': 'downloads/%(title)s.%(ext)s',
         'quiet': True,
         'no_warnings': True,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
     }
     if audio_only:
         ydl_opts['postprocessors'] = [{
@@ -92,9 +93,14 @@ def download_instagram(url, audio_only=False):
 # تنزيل من تيك توك
 def download_tiktok(url, audio_only=False):
     ydl_opts = {
-        'format': 'best' if not audio_only else 'bestaudio',
+        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
         'outtmpl': 'downloads/%(title)s.%(ext)s',
         'quiet': True,
+        'no_warnings': True,
+        'extractaudio': audio_only,
+        'audioformat': 'mp3' if audio_only else None,
+        'cookiefile': None,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
     }
     if audio_only:
         ydl_opts['postprocessors'] = [{
@@ -103,19 +109,32 @@ def download_tiktok(url, audio_only=False):
             'preferredquality': '192',
         }]
 
-    with YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info)
-        if audio_only:
-            filename = os.path.splitext(filename)[0] + '.mp3'
-        return filename
+    try:
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+            if audio_only:
+                filename = os.path.splitext(filename)[0] + '.mp3'
+            return filename
+    except Exception as e:
+        # إذا فشل التنزيل المباشر، جرب بدون جودة محددة
+        logger.warning(f"First attempt failed, trying alternative method: {e}")
+        ydl_opts['format'] = 'worst' if not audio_only else 'worst'
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+            if audio_only:
+                filename = os.path.splitext(filename)[0] + '.mp3'
+            return filename
 
 # تنزيل من تويتر
 def download_twitter(url, audio_only=False):
     ydl_opts = {
-        'format': 'best' if not audio_only else 'bestaudio',
+        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
         'outtmpl': 'downloads/%(title)s.%(ext)s',
         'quiet': True,
+        'no_warnings': True,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
     }
     if audio_only:
         ydl_opts['postprocessors'] = [{
@@ -134,9 +153,11 @@ def download_twitter(url, audio_only=False):
 # تنزيل من فيسبوك
 def download_facebook(url, audio_only=False):
     ydl_opts = {
-        'format': 'best' if not audio_only else 'bestaudio',
+        'format': 'best[height<=720]/best' if not audio_only else 'bestaudio/best',
         'outtmpl': 'downloads/%(title)s.%(ext)s',
         'quiet': True,
+        'no_warnings': True,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
     }
     if audio_only:
         ydl_opts['postprocessors'] = [{
@@ -201,30 +222,67 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"⏳ جاري تنزيل الفيديو من {platform}...")
 
         # تنزيل الفيديو حسب المنصة
-        if platform == 'youtube':
-            file_path = download_youtube(url, audio_only)
-        elif platform == 'instagram':
-            file_path = download_instagram(url, audio_only)
-        elif platform == 'tiktok':
-            file_path = download_tiktok(url, audio_only)
-        elif platform == 'twitter':
-            file_path = download_twitter(url, audio_only)
-        elif platform == 'facebook':
-            file_path = download_facebook(url, audio_only)
+        file_path = None
+        try:
+            if platform == 'youtube':
+                file_path = download_youtube(url, audio_only)
+            elif platform == 'instagram':
+                file_path = download_instagram(url, audio_only)
+            elif platform == 'tiktok':
+                file_path = download_tiktok(url, audio_only)
+            elif platform == 'twitter':
+                file_path = download_twitter(url, audio_only)
+            elif platform == 'facebook':
+                file_path = download_facebook(url, audio_only)
 
-        # إرسال الفيديو/الصوت للمستخدم
-        if audio_only:
-            with open(file_path, 'rb') as audio_file:
-                await update.message.reply_audio(audio_file)
-        else:
-            with open(file_path, 'rb') as video_file:
-                await update.message.reply_video(video_file)
+            # التحقق من وجود الملف
+            if not file_path or not os.path.exists(file_path):
+                await update.message.reply_text("❌ فشل في تنزيل الفيديو. قد يكون الرابط غير صالح أو المحتوى محمي.")
+                return
 
-        # تسجيل التنزيل في قاعدة البيانات
-        log_download(user.id, user.username, platform, original_url)
+            # إرسال الفيديو/الصوت للمستخدم
+            file_size = os.path.getsize(file_path)
+            max_size = 50 * 1024 * 1024  # 50MB
 
-        # حذف الملف بعد الإرسال
-        os.remove(file_path)
+            if file_size > max_size:
+                await update.message.reply_text("❌ حجم الفيديو كبير جداً (أكثر من 50MB). الرجاء اختيار فيديو أصغر.")
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+                return
+
+            if audio_only:
+                with open(file_path, 'rb') as audio_file:
+                    await update.message.reply_audio(audio_file)
+            else:
+                with open(file_path, 'rb') as video_file:
+                    await update.message.reply_video(video_file)
+
+            # تسجيل التنزيل في قاعدة البيانات
+            log_download(user.id, user.username, platform, original_url)
+
+            # حذف الملف بعد الإرسال
+            if os.path.exists(file_path):
+                os.remove(file_path)
+
+        except Exception as download_error:
+            logger.error(f"Download error for {platform}: {download_error}")
+            error_message = f"❌ فشل في تنزيل الفيديو من {platform}."
+            
+            if "Unable to extract" in str(download_error):
+                error_message += " قد يكون الرابط محمي أو غير متاح حالياً."
+            elif "HTTP Error 403" in str(download_error):
+                error_message += " الوصول مرفوض من المنصة."
+            elif "HTTP Error 404" in str(download_error):
+                error_message += " الفيديو غير موجود أو تم حذفه."
+            else:
+                error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
+            
+            await update.message.reply_text(error_message)
+            
+            # حذف الملف في حالة الخطأ
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+            return
 
     except Exception as e:
         logger.error(f"Error: {e}")
