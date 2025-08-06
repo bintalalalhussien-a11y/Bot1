@@ -20,7 +20,7 @@ runButton = "Run Bot"
 [[workflows.workflow]]
 name = "Run Bot"
 author = 46035609
-mode = "sequential"
+mode = "parallel"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
