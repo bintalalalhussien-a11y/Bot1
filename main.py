@@ -1,4 +1,3 @@
-
 import os
 import logging
 import re
@@ -161,7 +160,7 @@ def detect_platform(url):
         return 'youtube'
     elif 'instagram.com' in domain:
         return 'instagram'
-    elif 'tiktok.com' in domain:
+    elif 'tiktok.com' in domain or 'vm.tiktok.com' in domain:
         return 'tiktok'
     elif 'twitter.com' in domain or 'x.com' in domain:
         return 'twitter'
