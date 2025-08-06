@@ -584,62 +584,67 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         create_archive_icon()
         icon_path = 'archive_icon.png'
 
-        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 20 ملف):\n\n"
+        archive_message = "📂 أرشيف ملفاتك المرسلة (آخر 20 ملف):\n\n"
 
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
-            # تنسيق اسم الملف للعرض
-            display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
+            # تنظيف اسم الملف من الأحرف الخاصة التي تتعارض مع Markdown
+            if file_name:
+                # إزالة الأحرف الخاصة التي تسبب مشاكل في Markdown
+                clean_name = file_name.replace('*', '').replace('_', '').replace('[', '').replace(']', '').replace('`', '')
+                display_name = clean_name[:35] + "..." if len(clean_name) > 35 else clean_name
+            else:
+                display_name = "ملف غير محدد"
+                
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
 
-            archive_message += f"{i}. {type_icon} **{display_name}**\n"
-            archive_message += f"   🌐 {platform.upper()}\n"
-            archive_message += f"   📁 {formatted_size}\n"
-            archive_message += f"   📅 {sent_date}\n"
-            if file_link:
-                if file_link.startswith('https://'):
-                    archive_message += f"   🔗 [رابط الملف المرسل]({file_link})\n"
-                else:
-                    archive_message += f"   🔗 {file_link}\n"
+            archive_message += f"{i}. {type_icon} {display_name}\n"
+            archive_message += f"   🌐 المنصة: {platform.upper()}\n"
+            archive_message += f"   📁 الحجم: {formatted_size}\n"
+            archive_message += f"   📅 التاريخ: {sent_date}\n"
+            if file_link and file_link.startswith('https://'):
+                archive_message += f"   🔗 رابط الملف متوفر\n"
             else:
                 archive_message += f"   🔗 رابط الملف غير متوفر\n"
             archive_message += "\n"
 
-        # إرسال الأيقونة مع الرسالة
+        # إرسال الأيقونة مع الرسالة بدون Markdown parsing
         if os.path.exists(icon_path):
             with open(icon_path, 'rb') as icon_file:
                 await update.message.reply_photo(
                     photo=icon_file,
-                    caption=archive_message,
-                    parse_mode='Markdown'
+                    caption=archive_message
                 )
         else:
-            await update.message.reply_text(archive_message, parse_mode='Markdown')
+            await update.message.reply_text(archive_message)
 
     except Exception as e:
         logger.error(f"Error creating archive icon: {e}")
         # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
-        archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 20 ملف):\n\n"
+        archive_message = "📂 أرشيف ملفاتك المرسلة (آخر 20 ملف):\n\n"
 
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
-            display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
+            # تنظيف اسم الملف من الأحرف الخاصة
+            if file_name:
+                clean_name = file_name.replace('*', '').replace('_', '').replace('[', '').replace(']', '').replace('`', '')
+                display_name = clean_name[:35] + "..." if len(clean_name) > 35 else clean_name
+            else:
+                display_name = "ملف غير محدد"
+                
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
 
-            archive_message += f"{i}. {type_icon} **{display_name}**\n"
-            archive_message += f"   🌐 {platform.upper()}\n"
-            archive_message += f"   📁 {formatted_size}\n"
-            archive_message += f"   📅 {sent_date}\n"
-            if file_link:
-                if file_link.startswith('https://'):
-                    archive_message += f"   🔗 [رابط الملف المرسل]({file_link})\n"
-                else:
-                    archive_message += f"   🔗 {file_link}\n"
+            archive_message += f"{i}. {type_icon} {display_name}\n"
+            archive_message += f"   🌐 المنصة: {platform.upper()}\n"
+            archive_message += f"   📁 الحجم: {formatted_size}\n"
+            archive_message += f"   📅 التاريخ: {sent_date}\n"
+            if file_link and file_link.startswith('https://'):
+                archive_message += f"   🔗 رابط الملف متوفر\n"
             else:
                 archive_message += f"   🔗 رابط الملف غير متوفر\n"
             archive_message += "\n"
 
-        await update.message.reply_text(archive_message, parse_mode='Markdown')
+        await update.message.reply_text(archive_message)
 
 # معالج الوصول للملفات من خلال الروابط
 async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE, file_arg: str):
