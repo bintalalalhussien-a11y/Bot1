@@ -2,12 +2,13 @@ import os
 import logging
 import re
 from datetime import datetime
-from telegram import Update
-from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes, CallbackQueryHandler
 from yt_dlp import YoutubeDL
 import requests
 import sqlite3
 from urllib.parse import urlparse, parse_qs
+from archive_icon import create_archive_icon
 
 # إعدادات التسجيل
 logging.basicConfig(
@@ -150,24 +151,61 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     url = urls[0]
-    original_url = url
 
     try:
         # حل الروابط القصيرة
-        url = resolve_short_url(url)
+        resolved_url = resolve_short_url(url)
 
         # تحديد المنصة
-        platform = detect_platform(url)
+        platform = detect_platform(resolved_url)
 
         if not platform:
             await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر أو فيسبوك.")
             return
 
-        # تحقق إذا كان المستخدم يريد الصوت فقط
-        audio_only = 'صوت' in message.lower() or 'audio' in message.lower()
+        # إنشاء أزرار الاختيار
+        keyboard = [
+            [
+                InlineKeyboardButton("🎥 فيديو", callback_data=f"video_{platform}_{url}"),
+                InlineKeyboardButton("🎵 صوت فقط", callback_data=f"audio_{platform}_{url}")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
 
+        await update.message.reply_text(
+            f"📹 تم اكتشاف رابط من {platform.upper()}\n"
+            f"ما نوع التنزيل الذي تريده؟",
+            reply_markup=reply_markup
+        )
+
+    except Exception as e:
+        logger.error(f"Error: {e}")
+        await update.message.reply_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
+
+# معالج الأزرار التفاعلية
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    user = query.from_user
+    data = query.data
+    
+    # تحليل البيانات: download_type_platform_url
+    parts = data.split('_', 2)
+    if len(parts) != 3:
+        await query.edit_message_text("❌ خطأ في البيانات المرسلة.")
+        return
+    
+    download_type, platform, original_url = parts
+    audio_only = (download_type == 'audio')
+    
+    try:
+        # حل الروابط القصيرة
+        url = resolve_short_url(original_url)
+        
         # إعلام المستخدم بالبدء في التنزيل
-        await update.message.reply_text(f"⏳ جاري تنزيل الفيديو من {platform}...")
+        type_text = "الصوت" if audio_only else "الفيديو"
+        await query.edit_message_text(f"⏳ جاري تنزيل {type_text} من {platform}...")
 
         # تنزيل الفيديو حسب المنصة
         file_path = None
@@ -181,7 +219,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             # التحقق من وجود الملف
             if not file_path or not os.path.exists(file_path):
-                await update.message.reply_text("❌ فشل في تنزيل الفيديو. قد يكون الرابط غير صالح أو المحتوى محمي.")
+                await query.edit_message_text("❌ فشل في تنزيل الفيديو. قد يكون الرابط غير صالح أو المحتوى محمي.")
                 return
 
             # إرسال الفيديو/الصوت للمستخدم
@@ -189,21 +227,24 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             max_size = 50 * 1024 * 1024  # 50MB
 
             if file_size > max_size:
-                await update.message.reply_text("❌ حجم الفيديو كبير جداً (أكثر من 50MB). الرجاء اختيار فيديو أصغر.")
+                await query.edit_message_text("❌ حجم الفيديو كبير جداً (أكثر من 50MB). الرجاء اختيار فيديو أصغر.")
                 if os.path.exists(file_path):
                     os.remove(file_path)
                 return
 
+            # إرسال الملف
             if audio_only:
                 with open(file_path, 'rb') as audio_file:
-                    await update.message.reply_audio(audio_file)
+                    await query.message.reply_audio(audio_file)
             else:
                 with open(file_path, 'rb') as video_file:
-                    await update.message.reply_video(video_file)
+                    await query.message.reply_video(video_file)
 
             # تسجيل التنزيل في قاعدة البيانات
-            download_type = 'audio' if audio_only else 'video'
             log_download(user.id, user.username, platform, original_url, download_type)
+
+            # تحديث الرسالة لإظهار نجاح التنزيل
+            await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!")
 
             # حذف الملف بعد الإرسال
             if os.path.exists(file_path):
@@ -211,7 +252,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         except Exception as download_error:
             logger.error(f"Download error for {platform}: {download_error}")
-            error_message = f"❌ فشل في تنزيل الفيديو من {platform}."
+            error_message = f"❌ فشل في تنزيل {type_text} من {platform}."
             
             if "Unable to extract" in str(download_error):
                 error_message += " قد يكون الرابط محمي أو غير متاح حالياً."
@@ -222,7 +263,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
             
-            await update.message.reply_text(error_message)
+            await query.edit_message_text(error_message)
             
             # حذف الملف في حالة الخطأ
             if file_path and os.path.exists(file_path):
@@ -231,7 +272,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception as e:
         logger.error(f"Error: {e}")
-        await update.message.reply_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
+        await query.edit_message_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
 
 # أمر البدء
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -252,7 +293,7 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     c = conn.cursor()
     
     # جلب آخر 10 تنزيلات للمستخدم
-    c.execute("SELECT platform, url, download_date FROM downloads WHERE user_id=? ORDER BY download_date DESC LIMIT 10", (user.id,))
+    c.execute("SELECT platform, url, download_date, download_type FROM downloads WHERE user_id=? ORDER BY download_date DESC LIMIT 10", (user.id,))
     downloads = c.fetchall()
     
     conn.close()
@@ -261,16 +302,45 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي فيديوهات بعد.")
         return
     
-    archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
-    
-    for i, (platform, url, date) in enumerate(downloads, 1):
-        # تقصير الرابط للعرض
-        display_url = url[:50] + "..." if len(url) > 50 else url
-        archive_message += f"{i}. **{platform.upper()}**\n"
-        archive_message += f"   🔗 {display_url}\n"
-        archive_message += f"   📅 {date}\n\n"
-    
-    await update.message.reply_text(archive_message, parse_mode='Markdown')
+    # إنشاء أيقونة الأرشيف
+    try:
+        create_archive_icon()
+        icon_path = 'archive_icon.png'
+        
+        archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
+        
+        for i, (platform, url, date, download_type) in enumerate(downloads, 1):
+            # تقصير الرابط للعرض
+            display_url = url[:50] + "..." if len(url) > 50 else url
+            type_icon = "🎵" if download_type == 'audio' else "🎥"
+            archive_message += f"{i}. {type_icon} **{platform.upper()}**\n"
+            archive_message += f"   🔗 {display_url}\n"
+            archive_message += f"   📅 {date}\n\n"
+        
+        # إرسال الأيقونة مع الرسالة
+        if os.path.exists(icon_path):
+            with open(icon_path, 'rb') as icon_file:
+                await update.message.reply_photo(
+                    photo=icon_file,
+                    caption=archive_message,
+                    parse_mode='Markdown'
+                )
+        else:
+            await update.message.reply_text(archive_message, parse_mode='Markdown')
+            
+    except Exception as e:
+        logger.error(f"Error creating archive icon: {e}")
+        # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
+        archive_message = "📂 **أرشيف تنزيلاتك** (آخر 10 تنزيلات):\n\n"
+        
+        for i, (platform, url, date, download_type) in enumerate(downloads, 1):
+            display_url = url[:50] + "..." if len(url) > 50 else url
+            type_icon = "🎵" if download_type == 'audio' else "🎥"
+            archive_message += f"{i}. {type_icon} **{platform.upper()}**\n"
+            archive_message += f"   🔗 {display_url}\n"
+            archive_message += f"   📅 {date}\n\n"
+        
+        await update.message.reply_text(archive_message, parse_mode='Markdown')
 
 # أمر الإحصائيات (للمشرف فقط)
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -326,6 +396,9 @@ def main():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("archive", my_archive))
     application.add_handler(CommandHandler("stats", stats))
+
+    # معالجة الأزرار التفاعلية
+    application.add_handler(CallbackQueryHandler(button_handler))
 
     # معالجة الرسائل
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
