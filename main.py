@@ -1,10 +1,11 @@
+
 import os
 import logging
 import re
 from datetime import datetime
-from telegram import Update, InputMediaVideo
-from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext
-from youtube_dl import YoutubeDL
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+from yt_dlp import YoutubeDL
 import requests
 from instaloader import Instaloader, Post
 import sqlite3
@@ -170,14 +171,14 @@ def detect_platform(url):
         return None
 
 # معالجة الرسائل الواردة
-def handle_message(update: Update, context: CallbackContext):
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
     message = update.message.text
 
     # تحقق من وجود رابط في الرسالة
     urls = re.findall(r'(https?://\S+)', message)
     if not urls:
-        update.message.reply_text("⚠️ الرجاء إرسال رابط فيديو صالح من إحدى المنصات المدعومة.")
+        await update.message.reply_text("⚠️ الرجاء إرسال رابط فيديو صالح من إحدى المنصات المدعومة.")
         return
 
     url = urls[0]
@@ -191,14 +192,14 @@ def handle_message(update: Update, context: CallbackContext):
         platform = detect_platform(url)
 
         if not platform:
-            update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، إنستغرام، تيك توك، تويتر أو فيسبوك.")
+            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، إنستغرام، تيك توك، تويتر أو فيسبوك.")
             return
 
         # تحقق إذا كان المستخدم يريد الصوت فقط
         audio_only = 'صوت' in message.lower() or 'audio' in message.lower()
 
         # إعلام المستخدم بالبدء في التنزيل
-        update.message.reply_text(f"⏳ جاري تنزيل الفيديو من {platform}...")
+        await update.message.reply_text(f"⏳ جاري تنزيل الفيديو من {platform}...")
 
         # تنزيل الفيديو حسب المنصة
         if platform == 'youtube':
@@ -215,10 +216,10 @@ def handle_message(update: Update, context: CallbackContext):
         # إرسال الفيديو/الصوت للمستخدم
         if audio_only:
             with open(file_path, 'rb') as audio_file:
-                update.message.reply_audio(audio_file)
+                await update.message.reply_audio(audio_file)
         else:
             with open(file_path, 'rb') as video_file:
-                update.message.reply_video(video_file)
+                await update.message.reply_video(video_file)
 
         # تسجيل التنزيل في قاعدة البيانات
         log_download(user.id, user.username, platform, original_url)
@@ -228,11 +229,11 @@ def handle_message(update: Update, context: CallbackContext):
 
     except Exception as e:
         logger.error(f"Error: {e}")
-        update.message.reply_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
+        await update.message.reply_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
 
 # أمر البدء
-def start(update: Update, context: CallbackContext):
-    update.message.reply_text(
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
         "- يوتيوب\n- إنستغرام\n- تيك توك\n- تويتر\n- فيسبوك\n\n"
@@ -241,12 +242,13 @@ def start(update: Update, context: CallbackContext):
     )
 
 # أمر الإحصائيات (للمشرف فقط)
-def stats(update: Update, context: CallbackContext):
+async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
 
     # تحقق إذا كان المستخدم مشرفًا (يمكنك تعديل الشرط حسب الحاجة)
-    if user.id != YOUR_ADMIN_USER_ID:  # استبدل بقيمة ID حسابك
-        update.message.reply_text("❌ هذا الأمر متاح للمشرفين فقط.")
+    YOUR_ADMIN_USER_ID = 123456789  # استبدل بقيمة ID حسابك
+    if user.id != YOUR_ADMIN_USER_ID:
+        await update.message.reply_text("❌ هذا الأمر متاح للمشرفين فقط.")
         return
 
     conn = sqlite3.connect('downloads.db')
@@ -277,24 +279,28 @@ def stats(update: Update, context: CallbackContext):
     for platform, count in platform_stats.items():
         stats_message += f"- {platform.capitalize()}: {count}\n"
 
-    update.message.reply_text(stats_message)
+    await update.message.reply_text(stats_message)
 
 def main():
     # استبدل TOKEN بمفتاح API الخاص ببوتك
-    updater = Updater(os.getenv('TELEGRAM_BOT_TOKEN'), use_context=True)
+    token = os.getenv('TELEGRAM_BOT_TOKEN')
+    if not token:
+        print("❌ Please set TELEGRAM_BOT_TOKEN environment variable")
+        return
 
-    dp = updater.dispatcher
+    # إنشاء التطبيق
+    application = Application.builder().token(token).build()
 
     # الأوامر
-    dp.add_handler(CommandHandler("start", start))
-    dp.add_handler(CommandHandler("stats", stats))
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("stats", stats))
 
     # معالجة الرسائل
-    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, handle_message))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
     # بدء البوت
-    updater.start_polling()
-    updater.idle()
+    print("🚀 Bot is starting...")
+    application.run_polling()
 
 if __name__ == '__main__':
     # إنشاء مجلد التنزيلات إذا لم يكن موجودًا
