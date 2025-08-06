@@ -139,10 +139,35 @@ def detect_platform(url):
     else:
         return None
 
+# قاموس لتتبع الرسائل المعالجة لكل مستخدم
+user_last_processed = {}
+
 # معالجة الرسائل الواردة
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
     message = update.message.text
+    message_id = update.message.message_id
+
+    # التحقق من تكرار الرسالة
+    user_key = f"{user.id}_{message}"
+    current_time = datetime.now().timestamp()
+    
+    # إذا كانت نفس الرسالة تم إرسالها خلال آخر 30 ثانية، تجاهلها
+    if user_key in user_last_processed:
+        last_time = user_last_processed[user_key]
+        if current_time - last_time < 30:  # 30 ثانية
+            return
+    
+    user_last_processed[user_key] = current_time
+
+    # تنظيف الذاكرة من الرسائل القديمة (أكثر من 5 دقائق)
+    keys_to_remove = []
+    for key, timestamp in user_last_processed.items():
+        if current_time - timestamp > 300:  # 5 دقائق
+            keys_to_remove.append(key)
+    
+    for key in keys_to_remove:
+        del user_last_processed[key]
 
     # تحقق من وجود رابط في الرسالة
     urls = re.findall(r'(https?://\S+)', message)
@@ -274,8 +299,31 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error: {e}")
         await query.edit_message_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
 
+# قاموس لتتبع أوامر البدء لكل مستخدم
+user_start_commands = {}
+
 # أمر البدء
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.message.from_user.id
+    current_time = datetime.now().timestamp()
+    
+    # التحقق من تكرار أمر البدء
+    if user_id in user_start_commands:
+        last_start_time = user_start_commands[user_id]
+        if current_time - last_start_time < 10:  # 10 ثواني
+            return
+    
+    user_start_commands[user_id] = current_time
+    
+    # تنظيف الذاكرة من الأوامر القديمة (أكثر من دقيقة)
+    users_to_remove = []
+    for uid, timestamp in user_start_commands.items():
+        if current_time - timestamp > 60:  # دقيقة واحدة
+            users_to_remove.append(uid)
+    
+    for uid in users_to_remove:
+        del user_start_commands[uid]
+    
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
