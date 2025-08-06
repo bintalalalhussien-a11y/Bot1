@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 def init_db():
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # جدول الملفات المرسلة للمستخدمين
     c.execute('''CREATE TABLE IF NOT EXISTS sent_files
                  (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,15 +34,15 @@ def init_db():
                   file_type TEXT,
                   download_type TEXT,
                   sent_date TEXT)''')
-    
+
     # إنشاء جدول لتخزين الروابط المؤقتة
     c.execute('''CREATE TABLE IF NOT EXISTS temp_urls
                  (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, url TEXT, platform TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    
+
     # الاحتفاظ بالجدول القديم للتوافق
     c.execute('''CREATE TABLE IF NOT EXISTS downloads
                  (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
-    
+
     conn.commit()
     conn.close()
 
@@ -52,34 +52,34 @@ init_db()
 def store_temp_url(user_id, url, platform):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # حذف الروابط القديمة (أكثر من ساعة)
     c.execute("DELETE FROM temp_urls WHERE created_at < datetime('now', '-1 hour')")
-    
+
     # إدراج الرابط الجديد
     c.execute("INSERT INTO temp_urls (user_id, url, platform) VALUES (?, ?, ?)", (user_id, url, platform))
     temp_id = c.lastrowid
-    
+
     conn.commit()
     conn.close()
-    
+
     return temp_id
 
 # استرداد رابط مؤقت
 def get_temp_url(temp_id, user_id):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("SELECT url, platform FROM temp_urls WHERE id=? AND user_id=?", (temp_id, user_id))
     result = c.fetchone()
-    
+
     if result:
         # حذف الرابط بعد الاستخدام
         c.execute("DELETE FROM temp_urls WHERE id=?", (temp_id,))
         conn.commit()
-    
+
     conn.close()
-    
+
     return result
 
 # تسجيل ملف مرسل للمستخدم
@@ -245,13 +245,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # التحقق من تكرار الرسالة
     user_key = f"{user.id}_{message}"
     current_time = datetime.now().timestamp()
-    
+
     # إذا كانت نفس الرسالة تم إرسالها خلال آخر 30 ثانية، تجاهلها
     if user_key in user_last_processed:
         last_time = user_last_processed[user_key]
         if current_time - last_time < 30:  # 30 ثانية
             return
-    
+
     user_last_processed[user_key] = current_time
 
     # تنظيف الذاكرة من الرسائل القديمة (أكثر من 5 دقائق)
@@ -259,7 +259,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for key, timestamp in user_last_processed.items():
         if current_time - timestamp > 300:  # 5 دقائق
             keys_to_remove.append(key)
-    
+
     for key in keys_to_remove:
         del user_last_processed[key]
 
@@ -284,7 +284,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # تخزين الرابط مؤقتاً والحصول على معرف قصير
         temp_id = store_temp_url(user.id, url, platform)
-        
+
         # إنشاء أزرار الاختيار باستخدام المعرف المؤقت
         keyboard = [
             [
@@ -308,31 +308,31 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
+
     user = query.from_user
     data = query.data
-    
+
     # تحليل البيانات: download_type_temp_id
     parts = data.split('_', 1)
     if len(parts) != 2:
         await query.edit_message_text("❌ خطأ في البيانات المرسلة.")
         return
-    
+
     download_type, temp_id = parts
     audio_only = (download_type == 'audio')
-    
+
     try:
         # استرداد الرابط من قاعدة البيانات
         temp_url_data = get_temp_url(int(temp_id), user.id)
         if not temp_url_data:
             await query.edit_message_text("❌ انتهت صلاحية الرابط. الرجاء إرسال الرابط مرة أخرى.")
             return
-        
+
         original_url, platform = temp_url_data
-        
+
         # حل الروابط القصيرة
         url = resolve_short_url(original_url)
-        
+
         # إعلام المستخدم بالبدء في التنزيل
         type_text = "الصوت" if audio_only else "الفيديو"
         await query.edit_message_text(f"⏳ جاري تنزيل {type_text} من {platform}...")
@@ -365,7 +365,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # الحصول على معلومات الملف
             file_name = os.path.basename(file_path)
             file_extension = os.path.splitext(file_name)[1].lower()
-            
+
             # إرسال الملف وتسجيل معلوماته
             if audio_only:
                 with open(file_path, 'rb') as audio_file:
@@ -398,7 +398,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as download_error:
             logger.error(f"Download error for {platform}: {download_error}")
             error_message = f"❌ فشل في تنزيل {type_text} من {platform}."
-            
+
             if "Unable to extract" in str(download_error):
                 if platform == 'facebook':
                     error_message += " قد يكون الفيديو محمي أو يتطلب تسجيل دخول."
@@ -418,9 +418,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 error_message += " يتطلب هذا الفيديو تسجيل دخول إلى فيسبوك."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
-            
+
             await query.edit_message_text(error_message)
-            
+
             # حذف الملف في حالة الخطأ
             if file_path and os.path.exists(file_path):
                 os.remove(file_path)
@@ -437,24 +437,24 @@ user_start_commands = {}
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
     current_time = datetime.now().timestamp()
-    
+
     # التحقق من تكرار أمر البدء
     if user_id in user_start_commands:
         last_start_time = user_start_commands[user_id]
         if current_time - last_start_time < 10:  # 10 ثواني
             return
-    
+
     user_start_commands[user_id] = current_time
-    
+
     # تنظيف الذاكرة من الأوامر القديمة (أكثر من دقيقة)
     users_to_remove = []
     for uid, timestamp in user_start_commands.items():
         if current_time - timestamp > 60:  # دقيقة واحدة
             users_to_remove.append(uid)
-    
+
     for uid in users_to_remove:
         del user_start_commands[uid]
-    
+
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
@@ -467,10 +467,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # أمر أرشيف المستخدم
 async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
-    
+
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # جلب آخر 10 ملفات مرسلة للمستخدم
     c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url 
                  FROM sent_files 
@@ -478,31 +478,32 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
                  ORDER BY sent_date DESC 
                  LIMIT 10""", (user.id,))
     sent_files = c.fetchall()
-    
+
     conn.close()
-    
+
     if not sent_files:
         await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي ملفات بعد.")
         return
-    
+
     # إنشاء أيقونة الأرشيف
     try:
         create_archive_icon()
         icon_path = 'archive_icon.png'
-        
+
         archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
-        
+
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
             # تنسيق اسم الملف للعرض
             display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
-            
+
             archive_message += f"{i}. {type_icon} **{display_name}**\n"
             archive_message += f"   🌐 {platform.upper()}\n"
             archive_message += f"   📁 {formatted_size}\n"
+            archive_message += f"   🔗 [رابط الملف]({original_url})\n"
             archive_message += f"   📅 {sent_date}\n\n"
-        
+
         # إرسال الأيقونة مع الرسالة
         if os.path.exists(icon_path):
             with open(icon_path, 'rb') as icon_file:
@@ -513,22 +514,23 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
         else:
             await update.message.reply_text(archive_message, parse_mode='Markdown')
-            
+
     except Exception as e:
         logger.error(f"Error creating archive icon: {e}")
         # في حالة فشل إنشاء الأيقونة، إرسال النص فقط
         archive_message = "📂 **أرشيف ملفاتك المرسلة** (آخر 10 ملفات):\n\n"
-        
+
         for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url) in enumerate(sent_files, 1):
             display_name = file_name[:40] + "..." if len(file_name) > 40 else file_name
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
-            
+
             archive_message += f"{i}. {type_icon} **{display_name}**\n"
             archive_message += f"   🌐 {platform.upper()}\n"
             archive_message += f"   📁 {formatted_size}\n"
+            archive_message += f"   🔗 [رابط الملف]({original_url})\n"
             archive_message += f"   📅 {sent_date}\n\n"
-        
+
         await update.message.reply_text(archive_message, parse_mode='Markdown')
 
 # أمر الإحصائيات (للمشرف فقط)
@@ -577,7 +579,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     stats_message += "📈 الملفات حسب المنصة:\n"
     for platform, count in platform_stats.items():
         stats_message += f"- {platform.capitalize()}: {count}\n"
-    
+
     stats_message += "\n🎬 الملفات حسب النوع:\n"
     for file_type, count in file_type_stats.items():
         type_icon = "🎵" if file_type == 'audio' else "🎥"
