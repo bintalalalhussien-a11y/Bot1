@@ -132,25 +132,45 @@ def resolve_short_url(url):
 def download_youtube(url, audio_only=False):
     if audio_only:
         ydl_opts = {
-            'format': 'bestaudio[ext=m4a]/bestaudio',
+            'format': 'bestaudio[ext=m4a]/bestaudio/best[ext=m4a]/best',
             'outtmpl': 'downloads/%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'extract_flat': False,
+            'ignoreerrors': False,
+            'no_check_certificate': True
         }
     else:
         ydl_opts = {
-            'format': 'best[height<=720]/best',
+            'format': 'best[height<=720]/best[height<=480]/bestvideo[height<=720]+bestaudio/best/worst',
             'outtmpl': 'downloads/%(title)s.%(ext)s',
             'quiet': True,
             'no_warnings': True,
-            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'extract_flat': False,
+            'ignoreerrors': False,
+            'no_check_certificate': True
         }
 
     with YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info)
-        return filename
+        try:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+            return filename
+        except Exception as e:
+            # Try with more permissive format selection
+            logger.warning(f"YouTube download failed, trying alternative formats: {e}")
+            fallback_opts = ydl_opts.copy()
+            if audio_only:
+                fallback_opts['format'] = 'worstaudio/worst'
+            else:
+                fallback_opts['format'] = 'worst/best'
+            
+            with YoutubeDL(fallback_opts) as fallback_ydl:
+                info = fallback_ydl.extract_info(url, download=True)
+                filename = fallback_ydl.prepare_filename(info)
+                return filename
 
 
 
@@ -819,7 +839,7 @@ async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         video_info = get_tiktok_info(url)
         
-        if video_info:
+        if video_info and video_info['title'] != 'TikTok Video':
             info_text = f"🎵 معلومات الفيديو:\n\n"
             info_text += f"📝 العنوان: {video_info['title'][:50]}...\n" if len(video_info['title']) > 50 else f"📝 العنوان: {video_info['title']}\n"
             info_text += f"👤 المؤلف: @{video_info['uploader']}\n"
@@ -832,6 +852,8 @@ async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 info_text += f"❤️ الإعجابات: {video_info['like_count']:,}\n"
                 
             await update.message.reply_text(info_text)
+        else:
+            await update.message.reply_text("🎵 رابط تيك توك جاهز للتنزيل!")
         
         # تخزين الرابط مؤقتاً
         temp_id = store_temp_url(user.id, url, 'tiktok')
