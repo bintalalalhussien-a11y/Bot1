@@ -396,7 +396,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # معالج الأزرار التفاعلية
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    
+    # Try to answer the callback query, but don't fail if it's expired
+    try:
+        await query.answer()
+    except Exception as e:
+        logger.warning(f"Failed to answer callback query: {e}")
 
     user = query.from_user
     data = query.data
@@ -500,7 +505,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
             # تحديث الرسالة لإظهار نجاح التنزيل
-            await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!")
+            try:
+                await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!")
+            except Exception as edit_error:
+                logger.warning(f"Failed to edit message: {edit_error}")
 
             # حذف الملف بعد الإرسال
             if os.path.exists(file_path):
@@ -550,7 +558,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
-            await query.edit_message_text(error_message)
+            try:
+                await query.edit_message_text(error_message)
+            except Exception as edit_error:
+                logger.warning(f"Failed to edit error message: {edit_error}")
 
             # حذف الملف في حالة الخطأ
             if file_path and os.path.exists(file_path):
@@ -559,7 +570,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception as e:
         logger.error(f"Error: {e}")
-        await query.edit_message_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
+        try:
+            await query.edit_message_text("❌ حدث خطأ أثناء معالجة طلبك. الرجاء المحاولة لاحقًا.")
+        except Exception as edit_error:
+            logger.warning(f"Failed to edit final error message: {edit_error}")
 
 # قاموس لتتبع أوامر البدء لكل مستخدم
 user_start_commands = {}
