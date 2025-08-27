@@ -9,6 +9,7 @@ import requests
 import sqlite3
 from urllib.parse import urlparse, parse_qs
 from archive_icon import create_archive_icon
+from tiktok_downloader import detect_tiktok_url, download_tiktok, get_tiktok_info
 
 # إعدادات التسجيل
 logging.basicConfig(
@@ -292,6 +293,8 @@ def detect_platform(url):
           'm.facebook.com' in domain or 'mobile.facebook.com' in domain or
           'www.facebook.com' in domain or 'fb.me' in domain):
         return 'facebook'
+    elif detect_tiktok_url(url):
+        return 'tiktok'
     else:
         return None
 
@@ -341,7 +344,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         platform = detect_platform(resolved_url)
 
         if not platform:
-            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر أو فيسبوك.")
+            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر، فيسبوك أو تيك توك.")
             return
 
         # تخزين الرابط مؤقتاً والحصول على معرف قصير
@@ -356,8 +359,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
+        platform_name = platform.upper()
+        if platform == 'tiktok':
+            platform_name = "TikTok 🎵"
+        
         await update.message.reply_text(
-            f"📹 تم اكتشاف رابط من {platform.upper()}\n"
+            f"📹 تم اكتشاف رابط من {platform_name}\n"
             f"ما نوع التنزيل الذي تريده؟",
             reply_markup=reply_markup
         )
@@ -408,6 +415,12 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 file_path = download_twitter(url, audio_only)
             elif platform == 'facebook':
                 file_path = download_facebook(url, audio_only)
+            elif platform == 'tiktok':
+                result = download_tiktok(url, audio_only)
+                if isinstance(result, tuple):
+                    file_path, title, uploader = result
+                else:
+                    file_path = result
 
             # التحقق من وجود الملف
             if not file_path or not os.path.exists(file_path):
@@ -503,6 +516,17 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     error_message += " هذا فيديو خاص ولا يمكن الوصول إليه."
                 else:
                     error_message += " مشكلة في الوصول لفيديو فيسبوك. قد يكون محمي أو يتطلب تسجيل دخول."
+            elif platform == 'tiktok':
+                if "Unable to extract" in str(download_error):
+                    error_message += " فيديو تيك توك غير متاح أو قد يكون محذوف."
+                elif "Private video" in str(download_error):
+                    error_message += " هذا فيديو خاص على تيك توك."
+                elif "Sign in to confirm" in str(download_error):
+                    error_message += " يتطلب تسجيل دخول لتيك توك."
+                elif "rate limit" in str(download_error).lower():
+                    error_message += " تم تجاوز حد الطلبات من تيك توك. حاول لاحقاً."
+                else:
+                    error_message += " مشكلة في تنزيل فيديو تيك توك. قد يكون محمي أو محذوف."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
@@ -552,7 +576,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
-        "- يوتيوب\n- تويتر\n- فيسبوك\n\n"
+        "- يوتيوب\n- تويتر\n- فيسبوك\n- تيك توك\n\n"
 "* 📥 لتنزيل الصوت 🎵 او الفيديو 🎥  .\n\n"
         "📂 **لعرض أرشيفك:** اكتب /archive\n\n"
         "المطور: @queex221"
@@ -768,6 +792,68 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
         logger.error(f"Error in file access: {e}")
         await update.message.reply_text("❌ حدث خطأ أثناء محاولة الوصول للملف.")
 
+# أمر TikTok
+async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    
+    if not context.args:
+        await update.message.reply_text(
+            "🎵 أمر تيك توك\n\n"
+            "الاستخدام: /tiktok [رابط_تيك_توك]\n\n"
+            "مثال:\n"
+            "/tiktok https://www.tiktok.com/@username/video/1234567890\n\n"
+            "أو يمكنك فقط إرسال رابط تيك توك مباشرة إلى البوت 😊"
+        )
+        return
+    
+    url = context.args[0]
+    
+    # التحقق من أن الرابط من تيك توك
+    if not detect_tiktok_url(url):
+        await update.message.reply_text("❌ هذا ليس رابط تيك توك صالح.")
+        return
+    
+    try:
+        # الحصول على معلومات الفيديو أولاً
+        await update.message.reply_text("🔍 جاري فحص رابط تيك توك...")
+        
+        video_info = get_tiktok_info(url)
+        
+        if video_info:
+            info_text = f"🎵 معلومات الفيديو:\n\n"
+            info_text += f"📝 العنوان: {video_info['title'][:50]}...\n" if len(video_info['title']) > 50 else f"📝 العنوان: {video_info['title']}\n"
+            info_text += f"👤 المؤلف: @{video_info['uploader']}\n"
+            
+            if video_info['duration']:
+                info_text += f"⏱️ المدة: {video_info['duration']} ثانية\n"
+            if video_info['view_count']:
+                info_text += f"👀 المشاهدات: {video_info['view_count']:,}\n"
+            if video_info['like_count']:
+                info_text += f"❤️ الإعجابات: {video_info['like_count']:,}\n"
+                
+            await update.message.reply_text(info_text)
+        
+        # تخزين الرابط مؤقتاً
+        temp_id = store_temp_url(user.id, url, 'tiktok')
+        
+        # إنشاء أزرار الاختيار
+        keyboard = [
+            [
+                InlineKeyboardButton("🎥 فيديو", callback_data=f"video_{temp_id}"),
+                InlineKeyboardButton("🎵 صوت فقط", callback_data=f"audio_{temp_id}")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await update.message.reply_text(
+            "اختر نوع التنزيل:",
+            reply_markup=reply_markup
+        )
+        
+    except Exception as e:
+        logger.error(f"TikTok command error: {e}")
+        await update.message.reply_text("❌ حدث خطأ أثناء معالجة رابط تيك توك.")
+
 # أمر الإحصائيات (للمشرف فقط)
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
@@ -789,7 +875,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_users_sent = c.fetchone()[0]
 
     # إحصائيات حسب المنصة من الملفات المرسلة
-    platforms = ['youtube', 'twitter', 'facebook']
+    platforms = ['youtube', 'twitter', 'facebook', 'tiktok']
     platform_stats = {}
 
     for platform in platforms:
@@ -835,6 +921,7 @@ def main():
     # الأوامر
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("archive", my_archive))
+    application.add_handler(CommandHandler("tiktok", tiktok_command))
     application.add_handler(CommandHandler("stats", stats))
 
     # معالجة الأزرار التفاعلية
