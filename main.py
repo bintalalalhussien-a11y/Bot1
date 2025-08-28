@@ -658,12 +658,12 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
 
-    # جلب آخر 10 ملفات مرسلة للمستخدم (تقليل العدد لتجنب تجاوز حد الطول)
+    # جلب آخر 5 ملفات مرسلة للمستخدم فقط
     c.execute("""SELECT platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link 
                  FROM sent_files 
                  WHERE user_id=? 
                  ORDER BY sent_date DESC 
-                 LIMIT 10""", (user.id,))
+                 LIMIT 5""", (user.id,))
     sent_files = c.fetchall()
 
     conn.close()
@@ -672,74 +672,50 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("📂 أرشيفك فارغ. لم تقم بتنزيل أي ملفات بعد.")
         return
 
-    # تقسيم الملفات إلى مجموعات صغيرة لتجنب تجاوز حد الطول
-    files_per_message = 5
-    file_groups = [sent_files[i:i + files_per_message] for i in range(0, len(sent_files), files_per_message)]
-
-    # إنشاء أيقونة الأرشيف للرسالة الأولى فقط
+    # إنشاء رسالة الأرشيف بدون صورة
     try:
-        create_archive_icon()
-        icon_path = 'archive_icon.png'
-        
-        for group_index, file_group in enumerate(file_groups):
-            if group_index == 0:
-                archive_message = f"📂 أرشيف ملفاتك المرسلة (آخر {len(sent_files)} ملف):\n\n"
+        archive_message = f"📂 أرشيف ملفاتك المرسلة (آخر {len(sent_files)} ملف):\n\n"
+
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
+            # تنظيف اسم الملف من الأحرف الخاصة
+            if file_name:
+                clean_name = file_name.replace('*', '').replace('_', '').replace('[', '').replace(']', '').replace('`', '').replace('|', '')
+                display_name = clean_name[:25] + "..." if len(clean_name) > 25 else clean_name
             else:
-                archive_message = f"📂 تتمة الأرشيف:\n\n"
-
-            for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(file_group, group_index * files_per_message + 1):
-                # تنظيف اسم الملف من الأحرف الخاصة
-                if file_name:
-                    clean_name = file_name.replace('*', '').replace('_', '').replace('[', '').replace(']', '').replace('`', '').replace('|', '')
-                    display_name = clean_name[:25] + "..." if len(clean_name) > 25 else clean_name
-                else:
-                    display_name = "ملف غير محدد"
-                    
-                type_icon = "🎵" if file_type == 'audio' else "🎥"
-                formatted_size = format_file_size(file_size)
-                formatted_date = sent_date.split(' ')[0]  # عرض التاريخ فقط بدون الوقت
-
-                archive_message += f"{i}. {type_icon} {display_name}\n"
-                archive_message += f"   🌐 {platform.upper()} | 📁 {formatted_size} | 📅 {formatted_date}\n"
+                display_name = "ملف غير محدد"
                 
-                # عرض رابط الملف الفعلي إذا كان متوفراً
-                if file_link and file_link.startswith('https://'):
-                    # استخراج chat_id و message_id من رابط الملف
-                    try:
-                        link_parts = file_link.split('_')
-                        if len(link_parts) >= 3:
-                            chat_id = link_parts[-2]
-                            message_id = link_parts[-1]
-                            # إنشاء رابط مباشر للرسالة
-                            direct_link = f"https://t.me/c/{abs(int(chat_id))}/{message_id}" if int(chat_id) < 0 else f"https://t.me/{context.bot.username}?start=file_{chat_id}_{message_id}"
-                            archive_message += f"   🔗 [رابط الملف]({file_link})\n"
-                        else:
-                            archive_message += f"   🔗 [رابط الملف]({file_link})\n"
-                    except:
-                        archive_message += f"   🔗 [رابط الملف]({file_link})\n"
-                else:
-                    archive_message += f"   🔗 رابط غير متوفر\n"
-                archive_message += "\n"
+            type_icon = "🎵" if file_type == 'audio' else "🎥"
+            formatted_size = format_file_size(file_size)
+            formatted_date = sent_date.split(' ')[0]  # عرض التاريخ فقط بدون الوقت
 
-            # إرسال المجموعة الحالية من الملفات
-            if group_index == 0 and os.path.exists(icon_path):
-                # إرسال الرسالة الأولى مع الأيقونة وتفعيل Markdown للروابط
-                with open(icon_path, 'rb') as icon_file:
-                    await update.message.reply_photo(
-                        photo=icon_file,
-                        caption=archive_message,
-                        parse_mode='Markdown'
-                    )
+            archive_message += f"{i}. {type_icon} {display_name}\n"
+            archive_message += f"   🌐 {platform.upper()} | 📁 {formatted_size} | 📅 {formatted_date}\n"
+            
+            # عرض رابط الملف الفعلي إذا كان متوفراً
+            if file_link and file_link.startswith('https://'):
+                try:
+                    link_parts = file_link.split('_')
+                    if len(link_parts) >= 3:
+                        chat_id = link_parts[-2]
+                        message_id = link_parts[-1]
+                        archive_message += f"   🔗 [رابط الملف]({file_link})\n"
+                    else:
+                        archive_message += f"   🔗 [رابط الملف]({file_link})\n"
+                except:
+                    archive_message += f"   🔗 [رابط الملف]({file_link})\n"
             else:
-                # إرسال باقي الرسائل كنص مع تفعيل Markdown للروابط
-                await update.message.reply_text(archive_message, parse_mode='Markdown')
+                archive_message += f"   🔗 رابط غير متوفر\n"
+            archive_message += "\n"
+
+        # إرسال الرسالة بدون صورة مع تفعيل Markdown للروابط
+        await update.message.reply_text(archive_message, parse_mode='Markdown')
 
     except Exception as e:
         logger.error(f"Error in archive: {e}")
         # في حالة الخطأ، إرسال نسخة مبسطة بدون Markdown
         simple_message = f"📂 أرشيف ملفاتك المرسلة (آخر {len(sent_files)} ملف):\n\n"
 
-        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files[:5], 1):  # عرض أول 5 فقط في حالة الخطأ
+        for i, (platform, file_name, file_size, file_type, download_type, sent_date, original_url, file_link) in enumerate(sent_files, 1):
             if file_name:
                 clean_name = file_name.replace('*', '').replace('_', '').replace('[', '').replace(']', '').replace('`', '').replace('|', '')
                 display_name = clean_name[:25] + "..." if len(clean_name) > 25 else clean_name
