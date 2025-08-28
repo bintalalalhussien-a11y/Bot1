@@ -567,18 +567,24 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 else:
                     error_message += " مشكلة في تنزيل فيديو تيك توك. قد يكون محمي أو محذوف."
             elif platform == 'instagram':
-                if "login" in str(download_error).lower():
+                if "login" in str(download_error).lower() or "authentication" in str(download_error).lower():
                     error_message += " يتطلب هذا المنشور تسجيل دخول إلى انستغرام."
-                elif "Private" in str(download_error):
+                elif "Private" in str(download_error) or "private" in str(download_error).lower():
                     error_message += " هذا حساب خاص أو منشور محمي."
-                elif "not found" in str(download_error).lower():
+                elif "not found" in str(download_error).lower() or "404" in str(download_error):
                     error_message += " المنشور غير موجود أو تم حذفه."
-                elif "rate limit" in str(download_error).lower():
-                    error_message += " تم تجاوز حد الطلبات من انستغرام. حاول لاحقاً."
-                elif "Checkpoint" in str(download_error):
+                elif "rate limit" in str(download_error).lower() or "429" in str(download_error):
+                    error_message += " تم تجاوز حد الطلبات من انستغرام. جاري المحاولة بطريقة أخرى..."
+                elif "Checkpoint" in str(download_error) or "challenge" in str(download_error).lower():
                     error_message += " انستغرام يطلب التحقق من الهوية."
+                elif "Unauthorized" in str(download_error) or "401" in str(download_error):
+                    error_message += " مشكلة في التصريح. جاري المحاولة بطريقة بديلة..."
+                elif "All Instagram download methods failed" in str(download_error):
+                    error_message += " فشلت جميع طرق التنزيل المتاحة. قد يكون المنشور محمي أو انستغرام يحجب الوصول مؤقتاً."
+                elif "Could not extract shortcode" in str(download_error):
+                    error_message += " رابط انستغرام غير صالح. تأكد من الرابط."
                 else:
-                    error_message += " مشكلة في تنزيل منشور انستغرام. قد يكون محمي أو محذوف."
+                    error_message += f" مشكلة في تنزيل منشور انستغرام. جاري المحاولة بطرق بديلة..."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
