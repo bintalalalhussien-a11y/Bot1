@@ -5,7 +5,8 @@ import requests
 import json
 from urllib.parse import urlparse
 import re
-import instaloader
+import time
+from yt_dlp import YoutubeDL
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +33,73 @@ def extract_instagram_shortcode(url):
     
     return None
 
-def download_instagram(url, audio_only=False):
-    """Download Instagram post using instaloader"""
+def download_instagram_yt_dlp(url, audio_only=False):
+    """Download Instagram using yt-dlp"""
     try:
+        if audio_only:
+            ydl_opts = {
+                'format': 'bestaudio[ext=m4a]/bestaudio/best',
+                'outtmpl': 'downloads/instagram_%(id)s.%(ext)s',
+                'quiet': True,
+                'no_warnings': True,
+                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'http_headers': {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.5',
+                    'Accept-Encoding': 'gzip, deflate',
+                    'DNT': '1',
+                    'Connection': 'keep-alive',
+                    'Upgrade-Insecure-Requests': '1'
+                },
+                'extract_flat': False,
+                'no_check_certificate': True,
+                'ignoreerrors': False,
+                'retries': 3,
+                'socket_timeout': 30
+            }
+        else:
+            ydl_opts = {
+                'format': 'best[height<=720]/best[height<=480]/best/worst',
+                'outtmpl': 'downloads/instagram_%(id)s.%(ext)s',
+                'quiet': True,
+                'no_warnings': True,
+                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'http_headers': {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.5',
+                    'Accept-Encoding': 'gzip, deflate',
+                    'DNT': '1',
+                    'Connection': 'keep-alive',
+                    'Upgrade-Insecure-Requests': '1'
+                },
+                'extract_flat': False,
+                'no_check_certificate': True,
+                'ignoreerrors': False,
+                'retries': 3,
+                'socket_timeout': 30
+            }
+
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+            
+            # Get title and uploader from info
+            title = info.get('title', 'Instagram Post')
+            uploader = info.get('uploader', 'Unknown')
+            
+            return filename, title, uploader
+
+    except Exception as e:
+        logger.error(f"yt-dlp Instagram download failed: {e}")
+        raise e
+
+def download_instagram_instaloader(url, audio_only=False):
+    """Download Instagram using instaloader as fallback"""
+    try:
+        import instaloader
+        
         # Initialize instaloader
         L = instaloader.Instaloader(
             download_videos=not audio_only,
@@ -116,37 +181,142 @@ def download_instagram(url, audio_only=False):
             return downloaded_files[0], title, uploader
             
     except Exception as e:
-        logger.error(f"Instagram download failed: {e}")
+        logger.error(f"Instaloader download failed: {e}")
         raise e
+
+def download_instagram_api(url, audio_only=False):
+    """Download Instagram using API method"""
+    try:
+        shortcode = extract_instagram_shortcode(url)
+        if not shortcode:
+            raise Exception("Could not extract shortcode from Instagram URL")
+        
+        # Try using a public API service
+        api_url = f"https://api.saveig.app/api/v2/instagram"
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
+        }
+        
+        data = {
+            'url': url
+        }
+        
+        response = requests.post(api_url, json=data, headers=headers, timeout=30)
+        
+        if response.status_code != 200:
+            raise Exception(f"API request failed with status {response.status_code}")
+        
+        result = response.json()
+        
+        if not result.get('success') or not result.get('data'):
+            raise Exception("API returned no data")
+        
+        media_data = result['data']
+        download_url = None
+        
+        # Find the best download URL
+        if audio_only and media_data.get('video_url'):
+            download_url = media_data['video_url']
+        elif not audio_only:
+            if media_data.get('video_url'):
+                download_url = media_data['video_url']
+            elif media_data.get('image_url'):
+                download_url = media_data['image_url']
+        
+        if not download_url:
+            raise Exception("No suitable media URL found")
+        
+        # Download the file
+        file_response = requests.get(download_url, headers=headers, timeout=60)
+        file_response.raise_for_status()
+        
+        # Determine file extension
+        content_type = file_response.headers.get('content-type', '')
+        if 'video' in content_type:
+            ext = '.mp4'
+        elif 'image' in content_type:
+            ext = '.jpg'
+        else:
+            ext = '.mp4'  # Default to mp4
+        
+        # Save file
+        filename = f"downloads/instagram_api_{shortcode}{ext}"
+        os.makedirs('downloads', exist_ok=True)
+        
+        with open(filename, 'wb') as f:
+            f.write(file_response.content)
+        
+        title = media_data.get('title', f'Instagram_{shortcode}')
+        uploader = media_data.get('username', 'Unknown')
+        
+        return filename, title, uploader
+        
+    except Exception as e:
+        logger.error(f"Instagram API download failed: {e}")
+        raise e
+
+def download_instagram(url, audio_only=False):
+    """Download Instagram post using multiple methods"""
+    methods = [
+        ('yt_dlp', download_instagram_yt_dlp),
+        ('api', download_instagram_api),
+        ('instaloader', download_instagram_instaloader)
+    ]
+    
+    last_error = None
+    
+    for method_name, method_func in methods:
+        try:
+            logger.info(f"Trying Instagram download method: {method_name}")
+            result = method_func(url, audio_only)
+            logger.info(f"Instagram download successful with method: {method_name}")
+            return result
+            
+        except Exception as e:
+            logger.warning(f"Instagram download method '{method_name}' failed: {e}")
+            last_error = e
+            
+            # Add delay between attempts to avoid rate limiting
+            if method_name != 'instaloader':  # Don't delay before last method
+                time.sleep(2)
+            continue
+    
+    # If all methods failed, raise the last error
+    raise last_error
 
 def get_instagram_info(url):
     """Get Instagram post information without downloading"""
     try:
-        # Extract shortcode
-        shortcode = extract_instagram_shortcode(url)
-        if not shortcode:
-            return None
-        
-        # Initialize instaloader
-        L = instaloader.Instaloader(quiet=True)
-        
-        # Get post info
-        post = instaloader.Post.from_shortcode(L.context, shortcode)
-        
-        return {
-            'title': post.caption[:100] if post.caption else f"Instagram Post {shortcode}",
-            'uploader': post.owner_username,
-            'likes': post.likes,
-            'is_video': post.is_video,
-            'date': post.date_utc.strftime("%Y-%m-%d") if post.date_utc else 'Unknown'
+        # Try yt-dlp first for info extraction
+        ydl_opts = {
+            'quiet': True,
+            'no_warnings': True,
+            'extract_flat': False,
+            'skip_download': True
         }
         
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            
+            return {
+                'title': info.get('title', 'Instagram Post')[:100],
+                'uploader': info.get('uploader', 'Unknown'),
+                'likes': info.get('like_count', 0),
+                'is_video': info.get('ext') in ['mp4', 'webm', 'mkv'],
+                'date': info.get('upload_date', 'Unknown')
+            }
+            
     except Exception as e:
-        logger.warning(f"Could not get Instagram info: {e}")
+        logger.warning(f"Could not get Instagram info with yt-dlp: {e}")
+        
+        # Fallback to basic info
+        shortcode = extract_instagram_shortcode(url)
         return {
-            'title': 'Instagram Post',
+            'title': f'Instagram Post {shortcode}' if shortcode else 'Instagram Post',
             'uploader': 'Unknown',
             'likes': 0,
-            'is_video': False,
+            'is_video': True,  # Assume video for safety
             'date': 'Unknown'
         }
