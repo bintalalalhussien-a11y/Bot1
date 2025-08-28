@@ -104,7 +104,7 @@ def init_db():
     # إضافة القنوات الافتراضية إذا لم تكن موجودة
     c.execute("SELECT COUNT(*) FROM required_channels")
     channel_count = c.fetchone()[0]
-    
+
     if channel_count == 0:
         # إضافة قناة المطور
         c.execute("""INSERT OR IGNORE INTO required_channels 
@@ -129,10 +129,10 @@ def get_or_create_user_points(user_id, username):
     """الحصول على نقاط المستخدم أو إنشاء حساب جديد"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("SELECT * FROM user_points WHERE user_id = ?", (user_id,))
     user = c.fetchone()
-    
+
     if not user:
         # إنشاء حساب جديد برصيد افتتاحي 5 نقاط
         referral_code = generate_referral_code(user_id)
@@ -140,16 +140,16 @@ def get_or_create_user_points(user_id, username):
                      (user_id, username, points, total_earned, total_spent, referral_code, join_date) 
                      VALUES (?, ?, 5, 5, 0, ?, ?)""", 
                   (user_id, username, referral_code, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-        
+
         # تسجيل النقاط الافتتاحية
         c.execute("""INSERT INTO points_history 
                      (user_id, points_change, reason, created_at) 
                      VALUES (?, 5, 'رصيد افتتاحي', ?)""", 
                   (user_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-        
+
         conn.commit()
         user = (user_id, username, 5, 5, 0, referral_code, None, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    
+
     conn.close()
     return user
 
@@ -157,10 +157,10 @@ def get_user_points(user_id):
     """الحصول على نقاط المستخدم الحالية"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("SELECT points FROM user_points WHERE user_id = ?", (user_id,))
     result = c.fetchone()
-    
+
     conn.close()
     return result[0] if result else 0
 
@@ -168,26 +168,26 @@ def deduct_points(user_id, points_to_deduct, reason):
     """خصم نقاط من المستخدم"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # التحقق من الرصيد الحالي
     c.execute("SELECT points FROM user_points WHERE user_id = ?", (user_id,))
     current_points = c.fetchone()
-    
+
     if not current_points or current_points[0] < points_to_deduct:
         conn.close()
         return False
-    
+
     # خصم النقاط
     new_points = current_points[0] - points_to_deduct
     c.execute("UPDATE user_points SET points = ?, total_spent = total_spent + ? WHERE user_id = ?", 
               (new_points, points_to_deduct, user_id))
-    
+
     # تسجيل العملية
     c.execute("""INSERT INTO points_history 
                  (user_id, points_change, reason, created_at) 
                  VALUES (?, ?, ?, ?)""", 
               (user_id, -points_to_deduct, reason, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    
+
     conn.commit()
     conn.close()
     return True
@@ -196,16 +196,16 @@ def add_points(user_id, points_to_add, reason):
     """إضافة نقاط للمستخدم"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("UPDATE user_points SET points = points + ?, total_earned = total_earned + ? WHERE user_id = ?", 
               (points_to_add, points_to_add, user_id))
-    
+
     # تسجيل العملية
     c.execute("""INSERT INTO points_history 
                  (user_id, points_change, reason, created_at) 
                  VALUES (?, ?, ?, ?)""", 
               (user_id, points_to_add, reason, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    
+
     conn.commit()
     conn.close()
 
@@ -213,60 +213,60 @@ def process_referral(referral_code, new_user_id):
     """معالجة الإحالة وإضافة النقاط"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # البحث عن المستخدم المحيل
     c.execute("SELECT user_id FROM user_points WHERE referral_code = ?", (referral_code,))
     referrer = c.fetchone()
-    
+
     if not referrer:
         conn.close()
         return False
-    
+
     referrer_id = referrer[0]
-    
+
     # التحقق من عدم وجود إحالة سابقة
     c.execute("SELECT id FROM referrals WHERE referred_id = ?", (new_user_id,))
     existing = c.fetchone()
-    
+
     if existing or referrer_id == new_user_id:
         conn.close()
         return False
-    
+
     # إضافة الإحالة
     c.execute("""INSERT INTO referrals (referrer_id, referred_id, points_awarded, created_at) 
                  VALUES (?, ?, 3, ?)""", 
               (referrer_id, new_user_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    
+
     # تحديث المستخدم الجديد بمعرف المحيل
     c.execute("UPDATE user_points SET referred_by = ? WHERE user_id = ?", (referrer_id, new_user_id))
-    
+
     conn.commit()
     conn.close()
-    
+
     # إضافة النقاط للمحيل
     add_points(referrer_id, 3, f"إحالة مستخدم جديد ({new_user_id})")
-    
+
     return True
 
 def get_user_referral_info(user_id):
     """الحصول على معلومات الإحالة الخاصة بالمستخدم"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # الحصول على كود الإحالة
     c.execute("SELECT referral_code FROM user_points WHERE user_id = ?", (user_id,))
     referral_code = c.fetchone()
-    
+
     # عدد الإحالات الناجحة
     c.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (user_id,))
     referral_count = c.fetchone()[0]
-    
+
     # النقاط المكتسبة من الإحالات
     c.execute("SELECT SUM(points_awarded) FROM referrals WHERE referrer_id = ?", (user_id,))
     referral_points = c.fetchone()[0] or 0
-    
+
     conn.close()
-    
+
     return {
         'referral_code': referral_code[0] if referral_code else None,
         'referral_count': referral_count,
@@ -277,12 +277,12 @@ def get_available_channels():
     """الحصول على القنوات المتاحة للاشتراك"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("""SELECT channel_id, channel_name, channel_username, points_reward 
                  FROM required_channels 
                  WHERE is_active = 1""")
     channels = c.fetchall()
-    
+
     conn.close()
     return channels
 
@@ -290,11 +290,11 @@ def check_user_subscription(user_id, channel_id):
     """التحقق من اشتراك المستخدم في قناة معينة"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     c.execute("""SELECT id FROM user_subscriptions 
                  WHERE user_id = ? AND channel_id = ?""", (user_id, channel_id))
     subscription = c.fetchone()
-    
+
     conn.close()
     return subscription is not None
 
@@ -302,16 +302,16 @@ def record_subscription(user_id, channel_id, points_earned):
     """تسجيل اشتراك المستخدم في قناة وإضافة النقاط"""
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
-    
+
     # تسجيل الاشتراك
     c.execute("""INSERT INTO user_subscriptions 
                  (user_id, channel_id, points_earned, subscribed_at) 
                  VALUES (?, ?, ?, ?)""", 
               (user_id, channel_id, points_earned, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    
+
     conn.commit()
     conn.close()
-    
+
     # إضافة النقاط للمستخدم
     add_points(user_id, points_earned, f"الاشتراك في قناة {channel_id}")
 
@@ -321,9 +321,9 @@ async def check_subscription_status(bot, user_id, channel_username):
         # إزالة @ من اسم المستخدم إذا كان موجوداً
         if channel_username.startswith('@'):
             channel_username = channel_username[1:]
-        
+
         member = await bot.get_chat_member(f"@{channel_username}", user_id)
-        
+
         # التحقق من حالة العضوية
         if member.status in ['member', 'administrator', 'creator']:
             return True
@@ -443,7 +443,7 @@ def download_youtube(url, audio_only=False):
                 fallback_opts['format'] = 'worstaudio/worst'
             else:
                 fallback_opts['format'] = 'worst/best'
-            
+
             with YoutubeDL(fallback_opts) as fallback_ydl:
                 info = fallback_ydl.extract_info(url, download=True)
                 filename = fallback_ydl.prepare_filename(info)
@@ -501,10 +501,10 @@ def download_facebook(url, audio_only=False):
             video_id = url.split('/')[-1]
         elif 'v=' in url:
             video_id = url.split('v=')[1].split('&')[0]
-        
+
         if video_id:
             url = f"https://www.facebook.com/watch?v={video_id}"
-    
+
     if audio_only:
         ydl_opts = {
             'format': 'bestaudio[ext=m4a]/bestaudio/worst',
@@ -560,7 +560,7 @@ def download_facebook(url, audio_only=False):
         except Exception as e:
             # محاولة أخرى بخيارات مختلفة
             logger.warning(f"Facebook download failed, trying alternative method: {e}")
-            
+
             # محاولة أخرى مع إعدادات مبسطة
             simple_opts = {
                 'format': 'worst' if audio_only else 'worst[height<=480]/worst',
@@ -571,7 +571,7 @@ def download_facebook(url, audio_only=False):
                 'no_check_certificate': True,
                 'ignoreerrors': False
             }
-            
+
             with YoutubeDL(simple_opts) as simple_ydl:
                 info = simple_ydl.extract_info(url, download=True)
                 filename = simple_ydl.prepare_filename(info)
@@ -663,7 +663,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             platform_name = "TikTok 🎵"
         elif platform == 'instagram':
             platform_name = "Instagram 📸"
-        
+
         await update.message.reply_text(
             f"📹 تم اكتشاف رابط من {platform_name}\n"
             f"ما نوع التنزيل الذي تريده؟",
@@ -677,7 +677,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # معالج الأزرار التفاعلية
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    
+
     # Try to answer the callback query, but don't fail if it's expired
     try:
         await query.answer()
@@ -686,6 +686,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user = query.from_user
     data = query.data
+
+    # التحقق من أزرار النقاط أولاً
+    if data in ["show_points", "earn_points", "get_referral_link", "earn_from_channels"] or data.startswith("check_sub_"):
+        await points_button_handler(update, context)
+        return
 
     # تحليل البيانات: download_type_temp_id
     parts = data.split('_', 1)
@@ -699,7 +704,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # التحقق من النقاط قبل التنزيل
     get_or_create_user_points(user.id, user.username)
     user_points = get_user_points(user.id)
-    
+
     if user_points < 1:
         keyboard = [
             [
@@ -708,7 +713,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await query.edit_message_text(
             "❌ رصيدك من النقاط غير كافي!\n\n"
             f"💰 رصيدك الحالي: {user_points} نقطة\n"
@@ -933,7 +938,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # معالجة رابط الإحالة
             referral_code = arg[4:]  # إزالة 'ref_'
             user_data = get_or_create_user_points(user_id, username)
-            
+
             if process_referral(referral_code, user_id):
                 await update.message.reply_text(
                     "🎉 تهانينا! تم تفعيل رابط الإحالة بنجاح!\n"
@@ -1028,14 +1033,14 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 display_name = clean_name[:25] + "..." if len(clean_name) > 25 else clean_name
             else:
                 display_name = "ملف غير محدد"
-                
+
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
             formatted_date = sent_date.split(' ')[0]  # عرض التاريخ فقط بدون الوقت
 
             archive_message += f"{i}. {type_icon} {display_name}\n"
             archive_message += f"   🌐 {platform.upper()} | 📁 {formatted_size} | 📅 {formatted_date}\n"
-            
+
             # عرض رابط الملف الفعلي إذا كان متوفراً
             if file_link and file_link.startswith('https://'):
                 try:
@@ -1066,14 +1071,14 @@ async def my_archive(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 display_name = clean_name[:25] + "..." if len(clean_name) > 25 else clean_name
             else:
                 display_name = "ملف غير محدد"
-                
+
             type_icon = "🎵" if file_type == 'audio' else "🎥"
             formatted_size = format_file_size(file_size)
             formatted_date = sent_date.split(' ')[0]
 
             simple_message += f"{i}. {type_icon} {display_name}\n"
             simple_message += f"   🌐 {platform.upper()} | 📁 {formatted_size} | 📅 {formatted_date}\n"
-            
+
             if file_link and file_link.startswith('https://'):
                 simple_message += f"   🔗 رابط الملف متوفر\n"
             else:
@@ -1185,7 +1190,7 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
 # أمر Instagram
 async def instagram_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
-    
+
     if not context.args:
         await update.message.reply_text(
             "📸 أمر انستغرام\n\n"
@@ -1195,40 +1200,40 @@ async def instagram_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "أو يمكنك فقط إرسال رابط انستغرام مباشرة إلى البوت 😊"
         )
         return
-    
+
     url = context.args[0]
-    
+
     # التحقق من أن الرابط من انستغرام
     if not detect_instagram_url(url):
         await update.message.reply_text("❌ هذا ليس رابط انستغرام صالح.")
         return
-    
+
     try:
         # الحصول على معلومات المنشور أولاً
         await update.message.reply_text("🔍 جاري فحص رابط انستغرام...")
-        
+
         post_info = get_instagram_info(url)
-        
+
         if post_info and post_info['title'] != 'Instagram Post':
             info_text = f"📸 معلومات المنشور:\n\n"
             info_text += f"📝 الوصف: {post_info['title'][:50]}...\n" if len(post_info['title']) > 50 else f"📝 الوصف: {post_info['title']}\n"
             info_text += f"👤 المؤلف: @{post_info['uploader']}\n"
-            
+
             if post_info['likes']:
                 info_text += f"❤️ الإعجابات: {post_info['likes']:,}\n"
             if post_info['date']:
                 info_text += f"📅 التاريخ: {post_info['date']}\n"
-            
+
             content_type = "فيديو" if post_info['is_video'] else "صورة"
             info_text += f"📁 النوع: {content_type}\n"
-                
+
             await update.message.reply_text(info_text)
         else:
             await update.message.reply_text("📸 رابط انستغرام جاهز للتنزيل!")
-        
+
         # تخزين الرابط مؤقتاً
         temp_id = store_temp_url(user.id, url, 'instagram')
-        
+
         # إنشاء أزرار الاختيار
         keyboard = [
             [
@@ -1237,12 +1242,12 @@ async def instagram_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await update.message.reply_text(
             "اختر نوع التنزيل:",
             reply_markup=reply_markup
         )
-        
+
     except Exception as e:
         logger.error(f"Instagram command error: {e}")
         await update.message.reply_text("❌ حدث خطأ أثناء معالجة رابط انستغرام.")
@@ -1250,7 +1255,7 @@ async def instagram_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # أمر TikTok
 async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
-    
+
     if not context.args:
         await update.message.reply_text(
             "🎵 أمر تيك توك\n\n"
@@ -1260,39 +1265,39 @@ async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "أو يمكنك فقط إرسال رابط تيك توك مباشرة إلى البوت 😊"
         )
         return
-    
+
     url = context.args[0]
-    
+
     # التحقق من أن الرابط من تيك توك
     if not detect_tiktok_url(url):
         await update.message.reply_text("❌ هذا ليس رابط تيك توك صالح.")
         return
-    
+
     try:
         # الحصول على معلومات الفيديو أولاً
         await update.message.reply_text("🔍 جاري فحص رابط تيك توك...")
-        
+
         video_info = get_tiktok_info(url)
-        
+
         if video_info and video_info['title'] != 'TikTok Video':
             info_text = f"🎵 معلومات الفيديو:\n\n"
             info_text += f"📝 العنوان: {video_info['title'][:50]}...\n" if len(video_info['title']) > 50 else f"📝 العنوان: {video_info['title']}\n"
             info_text += f"👤 المؤلف: @{video_info['uploader']}\n"
-            
+
             if video_info['duration']:
                 info_text += f"⏱️ المدة: {video_info['duration']} ثانية\n"
             if video_info['view_count']:
                 info_text += f"👀 المشاهدات: {video_info['view_count']:,}\n"
             if video_info['like_count']:
                 info_text += f"❤️ الإعجابات: {video_info['like_count']:,}\n"
-                
+
             await update.message.reply_text(info_text)
         else:
             await update.message.reply_text("🎵 رابط تيك توك جاهز للتنزيل!")
-        
+
         # تخزين الرابط مؤقتاً
         temp_id = store_temp_url(user.id, url, 'tiktok')
-        
+
         # إنشاء أزرار الاختيار
         keyboard = [
             [
@@ -1301,12 +1306,12 @@ async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await update.message.reply_text(
             "اختر نوع التنزيل:",
             reply_markup=reply_markup
         )
-        
+
     except Exception as e:
         logger.error(f"TikTok command error: {e}")
         await update.message.reply_text("❌ حدث خطأ أثناء معالجة رابط تيك توك.")
@@ -1370,7 +1375,7 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
     user_data = get_or_create_user_points(user.id, user.username)
     referral_info = get_user_referral_info(user.id)
-    
+
     # الحصول على آخر المعاملات
     conn = sqlite3.connect('downloads.db')
     c = conn.cursor()
@@ -1381,23 +1386,23 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                  LIMIT 5""", (user.id,))
     recent_transactions = c.fetchall()
     conn.close()
-    
+
     points_msg = f"💰 **رصيد نقاطك:**\n\n"
     points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
     points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
     points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
-    
+
     points_msg += f"🔗 **معلومات الإحالة:**\n"
     points_msg += f"📋 كودك: `{referral_info['referral_code']}`\n"
     points_msg += f"👥 عدد دعواتك: {referral_info['referral_count']}\n"
     points_msg += f"💎 نقاط من الإحالات: {referral_info['referral_points']}\n\n"
-    
+
     if recent_transactions:
         points_msg += "📊 **آخر المعاملات:**\n"
         for change, reason, date in recent_transactions:
             symbol = "+" if change > 0 else ""
             points_msg += f"• {symbol}{change} - {reason} ({date.split()[0]})\n"
-    
+
     keyboard = [
         [
             InlineKeyboardButton("🔗 رابط الإحالة", callback_data="get_referral_link"),
@@ -1405,28 +1410,28 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
-    
+
     await update.message.reply_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
 
 # معالج الأزرار الإضافية للنقاط
 async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
-    
+
     try:
         await query.answer()
     except:
         pass
-    
+
     if query.data == "show_points":
         user_data = get_or_create_user_points(user.id, user.username)
         referral_info = get_user_referral_info(user.id)
-        
+
         points_msg = f"💰 **رصيد نقاطك:**\n\n"
         points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
         points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
         points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
-        
+
         keyboard = [
             [
                 InlineKeyboardButton("🔗 رابط الإحالة", callback_data="get_referral_link"),
@@ -1434,9 +1439,9 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await query.edit_message_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
-        
+
     elif query.data == "earn_points":
         keyboard = [
             [
@@ -1448,7 +1453,7 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await query.edit_message_text(
             "💡 **طرق كسب النقاط:**\n\n"
             "🔗 **دعوة الأصدقاء** (3 نقاط لكل دعوة):\n"
@@ -1458,12 +1463,12 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
             "اختر الطريقة المناسبة لك:",
             reply_markup=reply_markup
         )
-        
+
     elif query.data == "get_referral_link":
         referral_info = get_user_referral_info(user.id)
         bot_username = context.bot.username
         referral_link = f"https://t.me/{bot_username}?start=ref_{referral_info['referral_code']}"
-        
+
         referral_msg = f"🔗 **رابط الإحالة الخاص بك:**\n\n"
         referral_msg += f"`{referral_link}`\n\n"
         referral_msg += f"💎 **مكافآتك:**\n"
@@ -1473,40 +1478,40 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         referral_msg += f"👥 عدد الدعوات: {referral_info['referral_count']}\n"
         referral_msg += f"💰 النقاط المكتسبة: {referral_info['referral_points']}\n\n"
         referral_msg += "شارك الرابط مع أصدقائك واكسب النقاط! 🎉"
-        
+
         keyboard = [
             [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
+
         await query.edit_message_text(referral_msg, parse_mode='Markdown', reply_markup=reply_markup)
-        
+
     elif query.data == "earn_from_channels":
         # الحصول على القنوات المتاحة
         available_channels = get_available_channels()
-        
+
         if not available_channels:
             channels_msg = f"📺 **لا توجد قنوات متاحة حالياً**\n\n"
             channels_msg += f"🔜 ترقب إضافة قنوات جديدة قريباً!"
-            
+
             keyboard = [
                 [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
             ]
         else:
             channels_msg = f"📺 **اكسب نقاط من الاشتراك في القنوات:**\n\n"
             channels_msg += f"💰 احصل على نقاط مقابل الاشتراك في القنوات التالية:\n\n"
-            
+
             keyboard = []
             for channel_id, channel_name, channel_username, points_reward in available_channels:
                 # التحقق من اشتراك المستخدم السابق
                 is_subscribed = check_user_subscription(user.id, channel_id)
-                
+
                 if is_subscribed:
                     channels_msg += f"✅ {channel_name} - تم الاشتراك\n"
                 else:
                     channels_msg += f"📺 {channel_name} - {points_reward} نقاط\n"
                     channels_msg += f"   👆 اشترك ثم اضغط 'تحقق من الاشتراك'\n\n"
-                    
+
                     # إضافة أزرار للقناة
                     channel_button = InlineKeyboardButton(
                         f"📺 {channel_name}", 
@@ -1518,56 +1523,56 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
                     )
                     keyboard.append([channel_button])
                     keyboard.append([check_button])
-            
+
             # إضافة زر العودة
             keyboard.append([InlineKeyboardButton("↩️ العودة", callback_data="earn_points")])
-        
+
         reply_markup = InlineKeyboardMarkup(keyboard)
         await query.edit_message_text(channels_msg, reply_markup=reply_markup)
-        
+
     elif query.data.startswith("check_sub_"):
         # التحقق من الاشتراك في قناة معينة
         channel_username = query.data.replace("check_sub_", "")
-        
+
         # البحث عن معلومات القناة
         available_channels = get_available_channels()
         channel_info = None
-        
+
         for channel_id, channel_name, ch_username, points_reward in available_channels:
             if ch_username == channel_username:
                 channel_info = (channel_id, channel_name, ch_username, points_reward)
                 break
-        
+
         if not channel_info:
             await query.edit_message_text("❌ لم يتم العثور على معلومات القناة.")
             return
-        
+
         channel_id, channel_name, ch_username, points_reward = channel_info
-        
+
         # التحقق من الاشتراك السابق
         if check_user_subscription(user.id, channel_id):
             await query.answer("✅ أنت مشترك بالفعل في هذه القناة!", show_alert=True)
             return
-        
+
         # التحقق من حالة الاشتراك
         is_subscribed = await check_subscription_status(context.bot, user.id, ch_username)
-        
+
         if is_subscribed:
             # تسجيل الاشتراك وإضافة النقاط
             record_subscription(user.id, channel_id, points_reward)
             current_points = get_user_points(user.id)
-            
+
             success_msg = f"🎉 تهانينا! تم تأكيد اشتراكك في {channel_name}\n\n"
             success_msg += f"💰 تم إضافة {points_reward} نقاط إلى رصيدك\n"
             success_msg += f"🔹 رصيدك الحالي: {current_points} نقطة\n\n"
             success_msg += f"شكراً لك على الاشتراك! 💙"
-            
+
             keyboard = [
                 [InlineKeyboardButton("📺 قنوات أخرى", callback_data="earn_from_channels")],
                 [InlineKeyboardButton("💰 عرض رصيدي", callback_data="show_points")]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
+
             await query.edit_message_text(success_msg, reply_markup=reply_markup)
         else:
             await query.answer(
@@ -1596,10 +1601,7 @@ def main():
     application.add_handler(CommandHandler("mypoints", points_command))
 
     # معالجة الأزرار التفاعلية
-    application.add_handler(CallbackQueryHandler(lambda update, context: 
-        points_button_handler(update, context) 
-        if update.callback_query.data in ["show_points", "earn_points", "get_referral_link", "earn_from_channels"] 
-        else button_handler(update, context)))
+    application.add_handler(CallbackQueryHandler(button_handler))
 
     # معالجة الرسائل
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
