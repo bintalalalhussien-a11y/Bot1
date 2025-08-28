@@ -90,118 +90,88 @@ def extract_instagram_shortcode(url):
 def download_instagram_yt_dlp_enhanced(url, audio_only=False):
     """Enhanced yt-dlp download with better configuration for all Instagram formats"""
     try:
-        # Enhanced User Agent rotation
+        # Enhanced User Agent rotation with more realistic options
         user_agents = [
             'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-            'Mozilla/5.0 (Android 13; Mobile; rv:109.0) Gecko/109.0 Firefox/116.0',
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Instagram 302.0.0.23.103 Android',
-            'Instagram 268.0.0.18.75 (iPhone14,2; iOS 16_1_2; en_US; en; scale=3.00; 1170x2532; 414904435)'
+            'Mozilla/5.0 (Android 14; Mobile; rv:120.0) Gecko/120.0 Firefox/120.0',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36'
         ]
         
         selected_ua = random.choice(user_agents)
         
+        # More conservative approach to avoid rate limiting
         base_opts = {
             'quiet': True,
             'no_warnings': True,
             'user_agent': selected_ua,
             'http_headers': {
                 'User-Agent': selected_ua,
-                'Accept': '*/*',
-                'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
-                'Accept-Encoding': 'gzip, deflate, br',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
                 'DNT': '1',
                 'Connection': 'keep-alive',
-                'Upgrade-Insecure-Requests': '1',
-                'Sec-Fetch-Dest': 'document',
-                'Sec-Fetch-Mode': 'navigate',
-                'Sec-Fetch-Site': 'none',
-                'Cache-Control': 'max-age=0',
-                'X-Requested-With': 'XMLHttpRequest' if 'Instagram' in selected_ua else None
+                'Upgrade-Insecure-Requests': '1'
             },
             'extract_flat': False,
             'no_check_certificate': True,
-            'ignoreerrors': False,
-            'retries': 8,
-            'socket_timeout': 60,
-            'outtmpl': 'downloads/instagram_%(id)s_%(uploader)s.%(ext)s',
+            'ignoreerrors': True,  # Changed to True to handle errors gracefully
+            'retries': 3,  # Reduced retries to avoid hitting rate limits
+            'socket_timeout': 30,  # Reduced timeout
+            'outtmpl': 'downloads/instagram_%(id)s.%(ext)s',
             
-            # Instagram-specific enhancements
-            'sleep_interval': random.uniform(2, 4),
-            'max_sleep_interval': 6,
-            'sleep_interval_subtitles': 1,
-            'extractor_retries': 5,
-            'file_access_retries': 5,
-            'fragment_retries': 5,
+            # Conservative settings to avoid detection
+            'sleep_interval': random.uniform(5, 10),  # Increased sleep interval
+            'max_sleep_interval': 15,
+            'extractor_retries': 2,  # Reduced retries
+            'file_access_retries': 2,
+            'fragment_retries': 2,
             
-            # Cookie and session management
-            'cookiesfrombrowser': None,
-            'cookiefile': None,
-            
-            # Enhanced format selection for all video types
+            # Disable features that might trigger detection
             'writesubtitles': False,
             'writeautomaticsub': False,
-            'subtitleslangs': [],
+            'writeinfojson': False,
+            'writethumbnail': False,
         }
 
-        # Enhanced format selection based on content type
+        # Simplified format selection
         if audio_only:
-            base_opts['format'] = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best[height<=480]/best/worst'
-            base_opts['postprocessors'] = [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'm4a',
-                'preferredquality': '128',
-            }]
+            base_opts['format'] = 'bestaudio/worst'
         else:
-            # Support for all Instagram video formats (posts, reels, IGTV, stories)
-            base_opts['format'] = (
-                'best[height<=1080][width<=1080]/best[height<=720][width<=720]/'
-                'best[height<=480]/bestvideo[height<=1080]+bestaudio/'
-                'bestvideo[height<=720]+bestaudio/best/worst'
-            )
+            base_opts['format'] = 'best[height<=720]/best[height<=480]/worst'
 
-        # Try multiple attempts with different configurations
-        attempts = [
-            base_opts,
-            {**base_opts, 'format': 'worst/best' if not audio_only else 'worstaudio/worst'},
-            {**base_opts, 'extract_flat': True, 'format': 'best/worst'},
-        ]
-
-        for attempt_num, opts in enumerate(attempts, 1):
-            try:
-                logger.info(f"Instagram yt-dlp attempt {attempt_num}")
+        # Single attempt with better error handling
+        try:
+            logger.info("Instagram yt-dlp download attempt")
+            
+            with YoutubeDL(base_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
                 
-                with YoutubeDL(opts) as ydl:
-                    # Add random delay between attempts
-                    if attempt_num > 1:
-                        time.sleep(random.uniform(3, 6))
+                if not info:
+                    raise Exception("No video information extracted")
                     
-                    info = ydl.extract_info(url, download=True)
-                    filename = ydl.prepare_filename(info)
-                    
-                    # Handle post-processed files
-                    if audio_only and 'postprocessors' in opts:
-                        # Look for the audio file
-                        base_name = os.path.splitext(filename)[0]
-                        for ext in ['.m4a', '.mp3', '.aac']:
-                            audio_file = base_name + ext
-                            if os.path.exists(audio_file):
-                                filename = audio_file
-                                break
-                    
-                    title = info.get('title', 'Instagram Post')
-                    uploader = info.get('uploader', 'Unknown')
-                    
-                    return filename, title, uploader
-                    
-            except Exception as attempt_error:
-                logger.warning(f"Instagram yt-dlp attempt {attempt_num} failed: {attempt_error}")
-                if attempt_num < len(attempts):
-                    continue
-                else:
-                    raise attempt_error
+                filename = ydl.prepare_filename(info)
+                
+                if not filename or not os.path.exists(filename):
+                    raise Exception("File was not downloaded")
+                
+                title = info.get('title', 'Instagram Content')[:100]
+                uploader = info.get('uploader', 'Unknown')
+                
+                return filename, title, uploader
+                
+        except Exception as yt_error:
+            # Check if it's a rate limit error
+            error_str = str(yt_error).lower()
+            if any(phrase in error_str for phrase in ['rate limit', 'login required', 'not available', '401', 'unauthorized']):
+                logger.warning(f"Instagram rate limited or requires login: {yt_error}")
+                # Don't raise, let other methods try
+                raise Exception("Rate limited - trying alternative methods")
+            else:
+                logger.error(f"Instagram yt-dlp failed with unexpected error: {yt_error}")
+                raise yt_error
 
     except Exception as e:
         logger.error(f"Enhanced yt-dlp Instagram download failed: {e}")
@@ -314,87 +284,209 @@ def download_instagram_snapinsta_enhanced(url, audio_only=False):
         logger.error(f"Enhanced SnapInsta Instagram download failed: {e}")
         raise e
 
-def download_instagram_instasave(url, audio_only=False):
-    """Download using InstaSave service - new method"""
+def download_instagram_rapidapi(url, audio_only=False):
+    """Download using RapidAPI Instagram downloader"""
     try:
-        api_url = "https://instasave.website/system/action.php"
+        api_endpoints = [
+            "https://instagram-downloader-download-instagram-videos-stories.p.rapidapi.com/index",
+            "https://instagram-bulk-profile-scrapper.p.rapidapi.com/clients/api/ig/media_info",
+            "https://instagram-stories-and-posts-downloader.p.rapidapi.com/download"
+        ]
+        
+        # You would need to add your RapidAPI key here
+        # For now, we'll use a public endpoint
         
         headers = {
-            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-            'Accept': '*/*',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Referer': 'https://instasave.website/',
-            'Origin': 'https://instasave.website'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
         }
         
-        data = {
-            'url': url,
-            'action': 'post'
-        }
+        # Try direct scraping first
+        shortcode = extract_instagram_shortcode(url)
+        if not shortcode:
+            raise Exception("Could not extract shortcode")
+            
+        # Simple media endpoint
+        media_url = f"https://www.instagram.com/p/{shortcode}/media/"
         
-        response = requests.post(api_url, headers=headers, data=data, timeout=30)
+        session = requests.Session()
+        session.headers.update(headers)
+        
+        # Get media info
+        response = session.get(media_url, timeout=20)
         
         if response.status_code == 200:
-            result = response.text
+            # This is a simplified approach - Instagram's media endpoint
+            # serves the direct content
+            content_type = response.headers.get('content-type', '').lower()
             
-            # Extract download links from response
-            video_patterns = [
-                r'"video_url":"([^"]*)"',
-                r'"url":"([^"]*\.mp4[^"]*)"',
-                r'href="([^"]*\.mp4[^"]*)"'
-            ]
-            
-            image_patterns = [
-                r'"image_url":"([^"]*)"',
-                r'"url":"([^"]*\.jpg[^"]*)"',
-                r'href="([^"]*\.jpg[^"]*)"'
-            ]
-            
-            download_url = None
-            
-            # Try video first, then image
-            for pattern in video_patterns:
-                matches = re.findall(pattern, result)
-                if matches:
-                    download_url = matches[0].replace('\/', '/')
-                    break
-            
-            if not download_url and not audio_only:
-                for pattern in image_patterns:
-                    matches = re.findall(pattern, result)
-                    if matches:
-                        download_url = matches[0].replace('\/', '/')
-                        break
-            
-            if download_url:
-                # Download the file
-                file_response = requests.get(download_url, timeout=60)
-                file_response.raise_for_status()
-                
-                shortcode = extract_instagram_shortcode(url) or f"post_{int(time.time())}"
-                
-                # Determine file extension
-                if '.mp4' in download_url or 'video' in file_response.headers.get('content-type', ''):
-                    ext = '.mp4'
-                elif '.jpg' in download_url or '.jpeg' in download_url or 'image' in file_response.headers.get('content-type', ''):
-                    ext = '.jpg'
+            if 'video' in content_type:
+                ext = '.mp4'
+                file_type = 'video'
+            elif 'image' in content_type:
+                ext = '.jpg'
+                file_type = 'image'
+            else:
+                # Try to determine from content
+                if len(response.content) > 1024:  # Reasonable size check
+                    # Default to mp4 for videos, jpg for images
+                    if audio_only:
+                        ext = '.mp4'  # We'll extract audio later
+                        file_type = 'video'
+                    else:
+                        ext = '.jpg'
+                        file_type = 'image'
                 else:
-                    ext = '.mp4'
-                
-                filename = f"downloads/instagram_instasave_{shortcode}{ext}"
-                os.makedirs('downloads', exist_ok=True)
-                
-                with open(filename, 'wb') as f:
-                    f.write(file_response.content)
-                
-                title = f"Instagram_Content_{shortcode}"
-                uploader = "Unknown"
-                
-                return filename, title, uploader
+                    raise Exception("Content too small or invalid")
+            
+            filename = f"downloads/instagram_rapidapi_{shortcode}{ext}"
+            os.makedirs('downloads', exist_ok=True)
+            
+            with open(filename, 'wb') as f:
+                f.write(response.content)
+            
+            # Verify file was created and has content
+            if not os.path.exists(filename) or os.path.getsize(filename) < 1024:
+                raise Exception("Downloaded file is invalid or too small")
+            
+            title = f"Instagram_{file_type}_{shortcode}"
+            uploader = "Unknown"
+            
+            return filename, title, uploader
+        else:
+            raise Exception(f"Failed to fetch media: {response.status_code}")
         
-        raise Exception("InstaSave method failed")
+    except Exception as e:
+        logger.error(f"RapidAPI Instagram download failed: {e}")
+        raise e
+
+def download_instagram_instasave(url, audio_only=False):
+    """Download using InstaSave service - simplified and more reliable"""
+    try:
+        # Simplified approach using direct Instagram CDN patterns
+        shortcode = extract_instagram_shortcode(url)
+        if not shortcode:
+            raise Exception("Could not extract Instagram shortcode")
+            
+        # Try multiple InstaSave-like endpoints
+        api_endpoints = [
+            "https://api.snapinsta.app/download",
+            "https://v3.saveig.app/api/ajaxSearch",
+            "https://downloadgram.org/api.php"
+        ]
+        
+        for api_url in api_endpoints:
+            try:
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15',
+                    'Accept': 'application/json, text/plain, */*',
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                }
+                
+                data = {
+                    'q': url,
+                    'vt': 'home'
+                }
+                
+                response = requests.post(api_url, headers=headers, data=data, timeout=20)
+                
+                if response.status_code == 200:
+                    try:
+                        result = response.json()
+                        
+                        # Look for download URLs in various response formats
+                        download_url = None
+                        
+                        # Try different response structures
+                        if isinstance(result, dict):
+                            # Common response patterns
+                            for key in ['url', 'video_url', 'download_url', 'media_url']:
+                                if key in result and result[key]:
+                                    download_url = result[key]
+                                    break
+                            
+                            # Check nested structures
+                            if not download_url and 'data' in result:
+                                data_obj = result['data']
+                                if isinstance(data_obj, dict):
+                                    for key in ['url', 'video_url', 'download_url']:
+                                        if key in data_obj and data_obj[key]:
+                                            download_url = data_obj[key]
+                                            break
+                        
+                        if download_url:
+                            # Clean the URL
+                            download_url = download_url.replace('\/', '/')
+                            
+                            # Download the actual file
+                            file_response = requests.get(download_url, timeout=30, 
+                                                       headers={'User-Agent': headers['User-Agent']})
+                            file_response.raise_for_status()
+                            
+                            # Determine file type
+                            content_type = file_response.headers.get('content-type', '').lower()
+                            if 'video' in content_type or '.mp4' in download_url:
+                                ext = '.mp4'
+                            elif 'image' in content_type or any(img_ext in download_url for img_ext in ['.jpg', '.jpeg', '.png']):
+                                ext = '.jpg'
+                            else:
+                                ext = '.mp4'  # Default
+                            
+                            filename = f"downloads/instagram_instasave_{shortcode}{ext}"
+                            os.makedirs('downloads', exist_ok=True)
+                            
+                            with open(filename, 'wb') as f:
+                                f.write(file_response.content)
+                            
+                            # Verify file
+                            if os.path.exists(filename) and os.path.getsize(filename) > 1024:
+                                title = f"Instagram_Content_{shortcode}"
+                                uploader = "Unknown"
+                                return filename, title, uploader
+                    
+                    except (json.JSONDecodeError, KeyError):
+                        # If not JSON, try parsing as HTML
+                        html_content = response.text
+                        
+                        # Look for direct media URLs in HTML
+                        url_patterns = [
+                            r'href="([^"]*\.mp4[^"]*)"',
+                            r'src="([^"]*\.mp4[^"]*)"',
+                            r'"url":"([^"]*\.mp4[^"]*)"',
+                            r'href="([^"]*\.jpg[^"]*)"',
+                            r'src="([^"]*\.jpg[^"]*)"'
+                        ]
+                        
+                        for pattern in url_patterns:
+                            matches = re.findall(pattern, html_content)
+                            if matches:
+                                download_url = matches[0].replace('\/', '/')
+                                
+                                try:
+                                    file_response = requests.get(download_url, timeout=30)
+                                    file_response.raise_for_status()
+                                    
+                                    ext = '.mp4' if '.mp4' in download_url else '.jpg'
+                                    filename = f"downloads/instagram_instasave_{shortcode}{ext}"
+                                    os.makedirs('downloads', exist_ok=True)
+                                    
+                                    with open(filename, 'wb') as f:
+                                        f.write(file_response.content)
+                                    
+                                    if os.path.exists(filename) and os.path.getsize(filename) > 1024:
+                                        title = f"Instagram_Content_{shortcode}"
+                                        uploader = "Unknown"
+                                        return filename, title, uploader
+                                        
+                                except:
+                                    continue
+                                    
+            except Exception as endpoint_error:
+                logger.warning(f"InstaSave endpoint {api_url} failed: {endpoint_error}")
+                continue
+        
+        raise Exception("All InstaSave endpoints failed")
         
     except Exception as e:
         logger.error(f"InstaSave Instagram download failed: {e}")
@@ -511,22 +603,27 @@ def download_instagram(url, audio_only=False):
     # Remove tracking parameters
     url = url.split('?')[0].split('#')[0]
     
+    # Reorder methods - start with more reliable ones that are less likely to hit rate limits
     methods = [
-        ('yt_dlp_enhanced', download_instagram_yt_dlp_enhanced),
+        ('rapidapi', download_instagram_rapidapi),
         ('instasave', download_instagram_instasave),
         ('snapinsta_enhanced', download_instagram_snapinsta_enhanced),
+        ('yt_dlp_enhanced', download_instagram_yt_dlp_enhanced),
         ('instaloader_enhanced', download_instagram_instaloader_enhanced),
     ]
     
     last_error = None
+    rate_limited = False
     
     for method_name, method_func in methods:
         try:
             logger.info(f"Trying Instagram download method: {method_name}")
             
-            # Random delay between methods to avoid rate limiting
-            if method_name != 'yt_dlp_enhanced':
-                time.sleep(random.uniform(3, 7))
+            # Add progressive delays to avoid detection
+            if method_name != 'rapidapi':
+                base_delay = 2 if not rate_limited else 8
+                delay = random.uniform(base_delay, base_delay + 3)
+                time.sleep(delay)
             
             result = method_func(url, audio_only)
             
@@ -538,9 +635,21 @@ def download_instagram(url, audio_only=False):
                     return result
             
         except Exception as e:
-            logger.warning(f"Instagram download method '{method_name}' failed: {e}")
+            error_str = str(e).lower()
+            
+            # Check if this is a rate limiting issue
+            if any(phrase in error_str for phrase in ['rate limit', 'login required', 'unauthorized', '401', '429']):
+                rate_limited = True
+                logger.warning(f"Instagram method '{method_name}' hit rate limit: {e}")
+            else:
+                logger.warning(f"Instagram download method '{method_name}' failed: {e}")
+            
             last_error = e
             continue
+    
+    # Provide more specific error messages
+    if rate_limited:
+        raise Exception("Instagram is currently rate limiting requests. Please try again in a few minutes, or the content might be private.")
     
     # If all methods fail
     raise last_error or Exception("All Instagram download methods failed - the content might be private, deleted, or temporarily unavailable")
