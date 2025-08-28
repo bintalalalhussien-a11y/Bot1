@@ -52,10 +52,215 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS downloads
                  (user_id INTEGER, username TEXT, platform TEXT, url TEXT, download_date TEXT, download_type TEXT)''')
 
+    # جدول نقاط المستخدمين
+    c.execute('''CREATE TABLE IF NOT EXISTS user_points
+                 (user_id INTEGER PRIMARY KEY,
+                  username TEXT,
+                  points INTEGER DEFAULT 5,
+                  total_earned INTEGER DEFAULT 5,
+                  total_spent INTEGER DEFAULT 0,
+                  referral_code TEXT UNIQUE,
+                  referred_by INTEGER,
+                  join_date TEXT)''')
+
+    # جدول الإحالات
+    c.execute('''CREATE TABLE IF NOT EXISTS referrals
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  referrer_id INTEGER,
+                  referred_id INTEGER,
+                  points_awarded INTEGER DEFAULT 3,
+                  created_at TEXT,
+                  FOREIGN KEY (referrer_id) REFERENCES user_points (user_id),
+                  FOREIGN KEY (referred_id) REFERENCES user_points (user_id))''')
+
+    # جدول القنوات المطلوبة للاشتراك
+    c.execute('''CREATE TABLE IF NOT EXISTS required_channels
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  channel_id TEXT UNIQUE,
+                  channel_name TEXT,
+                  channel_username TEXT,
+                  points_reward INTEGER DEFAULT 5,
+                  is_active INTEGER DEFAULT 1)''')
+
+    # جدول اشتراكات المستخدمين في القنوات
+    c.execute('''CREATE TABLE IF NOT EXISTS user_subscriptions
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  user_id INTEGER,
+                  channel_id TEXT,
+                  points_earned INTEGER DEFAULT 5,
+                  subscribed_at TEXT,
+                  FOREIGN KEY (user_id) REFERENCES user_points (user_id),
+                  FOREIGN KEY (channel_id) REFERENCES required_channels (channel_id))''')
+
+    # جدول سجل النقاط
+    c.execute('''CREATE TABLE IF NOT EXISTS points_history
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  user_id INTEGER,
+                  points_change INTEGER,
+                  reason TEXT,
+                  created_at TEXT,
+                  FOREIGN KEY (user_id) REFERENCES user_points (user_id))''')
+
     conn.commit()
     conn.close()
 
 init_db()
+
+# وظائف إدارة النقاط
+def generate_referral_code(user_id):
+    """توليد كود إحالة فريد للمستخدم"""
+    import hashlib
+    import time
+    raw_code = f"{user_id}_{int(time.time())}"
+    return hashlib.md5(raw_code.encode()).hexdigest()[:8].upper()
+
+def get_or_create_user_points(user_id, username):
+    """الحصول على نقاط المستخدم أو إنشاء حساب جديد"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("SELECT * FROM user_points WHERE user_id = ?", (user_id,))
+    user = c.fetchone()
+    
+    if not user:
+        # إنشاء حساب جديد برصيد افتتاحي 5 نقاط
+        referral_code = generate_referral_code(user_id)
+        c.execute("""INSERT INTO user_points 
+                     (user_id, username, points, total_earned, total_spent, referral_code, join_date) 
+                     VALUES (?, ?, 5, 5, 0, ?, ?)""", 
+                  (user_id, username, referral_code, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        
+        # تسجيل النقاط الافتتاحية
+        c.execute("""INSERT INTO points_history 
+                     (user_id, points_change, reason, created_at) 
+                     VALUES (?, 5, 'رصيد افتتاحي', ?)""", 
+                  (user_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        
+        conn.commit()
+        user = (user_id, username, 5, 5, 0, referral_code, None, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    
+    conn.close()
+    return user
+
+def get_user_points(user_id):
+    """الحصول على نقاط المستخدم الحالية"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("SELECT points FROM user_points WHERE user_id = ?", (user_id,))
+    result = c.fetchone()
+    
+    conn.close()
+    return result[0] if result else 0
+
+def deduct_points(user_id, points_to_deduct, reason):
+    """خصم نقاط من المستخدم"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # التحقق من الرصيد الحالي
+    c.execute("SELECT points FROM user_points WHERE user_id = ?", (user_id,))
+    current_points = c.fetchone()
+    
+    if not current_points or current_points[0] < points_to_deduct:
+        conn.close()
+        return False
+    
+    # خصم النقاط
+    new_points = current_points[0] - points_to_deduct
+    c.execute("UPDATE user_points SET points = ?, total_spent = total_spent + ? WHERE user_id = ?", 
+              (new_points, points_to_deduct, user_id))
+    
+    # تسجيل العملية
+    c.execute("""INSERT INTO points_history 
+                 (user_id, points_change, reason, created_at) 
+                 VALUES (?, ?, ?, ?)""", 
+              (user_id, -points_to_deduct, reason, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    
+    conn.commit()
+    conn.close()
+    return True
+
+def add_points(user_id, points_to_add, reason):
+    """إضافة نقاط للمستخدم"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("UPDATE user_points SET points = points + ?, total_earned = total_earned + ? WHERE user_id = ?", 
+              (points_to_add, points_to_add, user_id))
+    
+    # تسجيل العملية
+    c.execute("""INSERT INTO points_history 
+                 (user_id, points_change, reason, created_at) 
+                 VALUES (?, ?, ?, ?)""", 
+              (user_id, points_to_add, reason, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    
+    conn.commit()
+    conn.close()
+
+def process_referral(referral_code, new_user_id):
+    """معالجة الإحالة وإضافة النقاط"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # البحث عن المستخدم المحيل
+    c.execute("SELECT user_id FROM user_points WHERE referral_code = ?", (referral_code,))
+    referrer = c.fetchone()
+    
+    if not referrer:
+        conn.close()
+        return False
+    
+    referrer_id = referrer[0]
+    
+    # التحقق من عدم وجود إحالة سابقة
+    c.execute("SELECT id FROM referrals WHERE referred_id = ?", (new_user_id,))
+    existing = c.fetchone()
+    
+    if existing or referrer_id == new_user_id:
+        conn.close()
+        return False
+    
+    # إضافة الإحالة
+    c.execute("""INSERT INTO referrals (referrer_id, referred_id, points_awarded, created_at) 
+                 VALUES (?, ?, 3, ?)""", 
+              (referrer_id, new_user_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    
+    # تحديث المستخدم الجديد بمعرف المحيل
+    c.execute("UPDATE user_points SET referred_by = ? WHERE user_id = ?", (referrer_id, new_user_id))
+    
+    conn.commit()
+    conn.close()
+    
+    # إضافة النقاط للمحيل
+    add_points(referrer_id, 3, f"إحالة مستخدم جديد ({new_user_id})")
+    
+    return True
+
+def get_user_referral_info(user_id):
+    """الحصول على معلومات الإحالة الخاصة بالمستخدم"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # الحصول على كود الإحالة
+    c.execute("SELECT referral_code FROM user_points WHERE user_id = ?", (user_id,))
+    referral_code = c.fetchone()
+    
+    # عدد الإحالات الناجحة
+    c.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (user_id,))
+    referral_count = c.fetchone()[0]
+    
+    # النقاط المكتسبة من الإحالات
+    c.execute("SELECT SUM(points_awarded) FROM referrals WHERE referrer_id = ?", (user_id,))
+    referral_points = c.fetchone()[0] or 0
+    
+    conn.close()
+    
+    return {
+        'referral_code': referral_code[0] if referral_code else None,
+        'referral_count': referral_count,
+        'referral_points': referral_points
+    }
 
 # تخزين رابط مؤقت وإرجاع المعرف
 def store_temp_url(user_id, url, platform):
@@ -420,6 +625,30 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     download_type, temp_id = parts
     audio_only = (download_type == 'audio')
 
+    # التحقق من النقاط قبل التنزيل
+    get_or_create_user_points(user.id, user.username)
+    user_points = get_user_points(user.id)
+    
+    if user_points < 1:
+        keyboard = [
+            [
+                InlineKeyboardButton("💰 كسب نقاط", callback_data="earn_points"),
+                InlineKeyboardButton("🔄 عرض رصيدي", callback_data="show_points")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(
+            "❌ رصيدك من النقاط غير كافي!\n\n"
+            f"💰 رصيدك الحالي: {user_points} نقطة\n"
+            "🎯 تحتاج إلى نقطة واحدة على الأقل للتنزيل\n\n"
+            "💡 يمكنك كسب النقاط عبر:\n"
+            "🔗 دعوة الأصدقاء (3 نقاط لكل دعوة)\n"
+            "📺 الاشتراك في القنوات (5 نقاط لكل اشتراك)",
+            reply_markup=reply_markup
+        )
+        return
+
     try:
         # استرداد الرابط من قاعدة البيانات
         temp_url_data = get_temp_url(int(temp_id), user.id)
@@ -515,9 +744,16 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 file_link
             )
 
+            # خصم نقطة واحدة بعد التنزيل الناجح
+            if deduct_points(user.id, 1, f"تنزيل {type_text} من {platform}"):
+                remaining_points = get_user_points(user.id)
+                points_msg = f"\n\n💰 تم خصم نقطة واحدة | رصيدك الحالي: {remaining_points} نقطة"
+            else:
+                points_msg = ""
+
             # تحديث الرسالة لإظهار نجاح التنزيل
             try:
-                await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!")
+                await query.edit_message_text(f"✅ تم تنزيل {type_text} بنجاح من {platform}!{points_msg}")
             except Exception as edit_error:
                 logger.warning(f"Failed to edit message: {edit_error}")
 
@@ -613,14 +849,36 @@ user_start_commands = {}
 # أمر البدء
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.message.from_user.id
+    username = update.message.from_user.username
     current_time = datetime.now().timestamp()
 
-    # التحقق من معاملات البدء (للوصول للملفات)
+    # التحقق من معاملات البدء (للوصول للملفات أو معالجة الإحالات)
     if context.args:
         arg = context.args[0]
         if arg.startswith('file_'):
             await handle_file_access(update, context, arg)
             return
+        elif arg.startswith('ref_'):
+            # معالجة رابط الإحالة
+            referral_code = arg[4:]  # إزالة 'ref_'
+            user_data = get_or_create_user_points(user_id, username)
+            
+            if process_referral(referral_code, user_id):
+                await update.message.reply_text(
+                    "🎉 تهانينا! تم تفعيل رابط الإحالة بنجاح!\n"
+                    "💰 تم إضافة المكافآت لحساب من قام بدعوتك\n"
+                    "🎁 وحصلت أنت على الرصيد الافتتاحي: 5 نقاط\n\n"
+                    "مرحباً بك في عائلة البوت! 🚀"
+                )
+            else:
+                await update.message.reply_text(
+                    "⚠️ رابط الإحالة غير صالح أو مستخدم مسبقاً\n"
+                    "🎁 ولكن حصلت على الرصيد الافتتاحي: 5 نقاط\n\n"
+                    "مرحباً بك! 🚀"
+                )
+        else:
+            # إنشاء حساب النقاط للمستخدم
+            get_or_create_user_points(user_id, username)
 
     # التحقق من تكرار أمر البدء
     if user_id in user_start_commands:
@@ -638,6 +896,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for uid in users_to_remove:
         del user_start_commands[uid]
+
+    # إنشاء حساب النقاط إذا لم يكن موجوداً
+    user_data = get_or_create_user_points(user_id, username)
+    current_points = get_user_points(user_id)
 
     await update.message.reply_text(
         "🎬 **أهلاً وسهلاً بك!** 🎬\n\n"
@@ -658,6 +920,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "1️⃣ أرسل أي رابط من المنصات المدعومة\n"
         "2️⃣ اختر نوع التنزيل (فيديو 🎥 أو صوت 🎵)\n"
         "3️⃣ احصل على ملفك فوراً!\n\n"
+        f"💰 **رصيدك الحالي: {current_points} نقطة**\n"
+        "💡 تكلفة كل تنزيل: نقطة واحدة\n\n"
         "👨‍💻 **المطور:** @Xiaomi_LLC"
     )
 
@@ -1030,6 +1294,138 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(stats_message)
 
+# أمر عرض النقاط
+async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    user_data = get_or_create_user_points(user.id, user.username)
+    referral_info = get_user_referral_info(user.id)
+    
+    # الحصول على آخر المعاملات
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    c.execute("""SELECT points_change, reason, created_at 
+                 FROM points_history 
+                 WHERE user_id = ? 
+                 ORDER BY created_at DESC 
+                 LIMIT 5""", (user.id,))
+    recent_transactions = c.fetchall()
+    conn.close()
+    
+    points_msg = f"💰 **رصيد نقاطك:**\n\n"
+    points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
+    points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
+    points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
+    
+    points_msg += f"🔗 **معلومات الإحالة:**\n"
+    points_msg += f"📋 كودك: `{referral_info['referral_code']}`\n"
+    points_msg += f"👥 عدد دعواتك: {referral_info['referral_count']}\n"
+    points_msg += f"💎 نقاط من الإحالات: {referral_info['referral_points']}\n\n"
+    
+    if recent_transactions:
+        points_msg += "📊 **آخر المعاملات:**\n"
+        for change, reason, date in recent_transactions:
+            symbol = "+" if change > 0 else ""
+            points_msg += f"• {symbol}{change} - {reason} ({date.split()[0]})\n"
+    
+    keyboard = [
+        [
+            InlineKeyboardButton("🔗 رابط الإحالة", callback_data="get_referral_link"),
+            InlineKeyboardButton("📺 كسب من القنوات", callback_data="earn_from_channels")
+        ]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    
+    await update.message.reply_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
+
+# معالج الأزرار الإضافية للنقاط
+async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    user = query.from_user
+    
+    try:
+        await query.answer()
+    except:
+        pass
+    
+    if query.data == "show_points":
+        user_data = get_or_create_user_points(user.id, user.username)
+        referral_info = get_user_referral_info(user.id)
+        
+        points_msg = f"💰 **رصيد نقاطك:**\n\n"
+        points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
+        points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
+        points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
+        
+        keyboard = [
+            [
+                InlineKeyboardButton("🔗 رابط الإحالة", callback_data="get_referral_link"),
+                InlineKeyboardButton("📺 كسب من القنوات", callback_data="earn_from_channels")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
+        
+    elif query.data == "earn_points":
+        keyboard = [
+            [
+                InlineKeyboardButton("🔗 رابط الإحالة", callback_data="get_referral_link"),
+                InlineKeyboardButton("📺 كسب من القنوات", callback_data="earn_from_channels")
+            ],
+            [
+                InlineKeyboardButton("💰 عرض رصيدي", callback_data="show_points")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(
+            "💡 **طرق كسب النقاط:**\n\n"
+            "🔗 **دعوة الأصدقاء** (3 نقاط لكل دعوة):\n"
+            "شارك رابط الإحالة الخاص بك مع الأصدقاء\n\n"
+            "📺 **الاشتراك في القنوات** (5 نقاط لكل قناة):\n"
+            "اشترك في قنوات البوت واحصل على النقاط\n\n"
+            "اختر الطريقة المناسبة لك:",
+            reply_markup=reply_markup
+        )
+        
+    elif query.data == "get_referral_link":
+        referral_info = get_user_referral_info(user.id)
+        bot_username = context.bot.username
+        referral_link = f"https://t.me/{bot_username}?start=ref_{referral_info['referral_code']}"
+        
+        referral_msg = f"🔗 **رابط الإحالة الخاص بك:**\n\n"
+        referral_msg += f"`{referral_link}`\n\n"
+        referral_msg += f"💎 **مكافآتك:**\n"
+        referral_msg += f"• 3 نقاط لكل شخص يسجل عبر رابطك\n"
+        referral_msg += f"• الشخص الجديد يحصل على 5 نقاط كبداية\n\n"
+        referral_msg += f"📊 **إحصائياتك:**\n"
+        referral_msg += f"👥 عدد الدعوات: {referral_info['referral_count']}\n"
+        referral_msg += f"💰 النقاط المكتسبة: {referral_info['referral_points']}\n\n"
+        referral_msg += "شارك الرابط مع أصدقائك واكسب النقاط! 🎉"
+        
+        keyboard = [
+            [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(referral_msg, parse_mode='Markdown', reply_markup=reply_markup)
+        
+    elif query.data == "earn_from_channels":
+        # هنا يمكن إضافة قائمة القنوات المطلوبة للاشتراك
+        channels_msg = f"📺 **اكسب نقاط من الاشتراك في القنوات:**\n\n"
+        channels_msg += f"💰 5 نقاط لكل قناة تشترك بها\n\n"
+        channels_msg += f"🔜 **قريباً:**\n"
+        channels_msg += f"سنضيف قائمة القنوات المتاحة للاشتراك\n"
+        channels_msg += f"وآلية التحقق من الاشتراك تلقائياً\n\n"
+        channels_msg += f"📢 ترقب التحديثات!"
+        
+        keyboard = [
+            [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(channels_msg, reply_markup=reply_markup)
+
 def main():
     # استبدل TOKEN بمفتاح API الخاص ببوتك
     token = os.getenv('TELEGRAM_BOT_TOKEN')
@@ -1046,9 +1442,14 @@ def main():
     application.add_handler(CommandHandler("tiktok", tiktok_command))
     application.add_handler(CommandHandler("instagram", instagram_command))
     application.add_handler(CommandHandler("stats", stats))
+    application.add_handler(CommandHandler("points", points_command))
+    application.add_handler(CommandHandler("نقاطي", points_command))
 
     # معالجة الأزرار التفاعلية
-    application.add_handler(CallbackQueryHandler(button_handler))
+    application.add_handler(CallbackQueryHandler(lambda update, context: 
+        points_button_handler(update, context) 
+        if update.callback_query.data in ["show_points", "earn_points", "get_referral_link", "earn_from_channels"] 
+        else button_handler(update, context)))
 
     # معالجة الرسائل
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
