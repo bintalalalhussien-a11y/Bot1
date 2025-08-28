@@ -10,6 +10,7 @@ import sqlite3
 from urllib.parse import urlparse, parse_qs
 from archive_icon import create_archive_icon
 from tiktok_downloader import detect_tiktok_url, download_tiktok, get_tiktok_info
+from instagram_downloader import detect_instagram_url, download_instagram, get_instagram_info
 
 # إعدادات التسجيل
 logging.basicConfig(
@@ -315,6 +316,8 @@ def detect_platform(url):
         return 'facebook'
     elif detect_tiktok_url(url):
         return 'tiktok'
+    elif detect_instagram_url(url):
+        return 'instagram'
     else:
         return None
 
@@ -364,7 +367,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         platform = detect_platform(resolved_url)
 
         if not platform:
-            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر، فيسبوك أو تيك توك.")
+            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر، فيسبوك، تيك توك أو انستغرام.")
             return
 
         # تخزين الرابط مؤقتاً والحصول على معرف قصير
@@ -382,6 +385,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         platform_name = platform.upper()
         if platform == 'tiktok':
             platform_name = "TikTok 🎵"
+        elif platform == 'instagram':
+            platform_name = "Instagram 📸"
         
         await update.message.reply_text(
             f"📹 تم اكتشاف رابط من {platform_name}\n"
@@ -442,6 +447,12 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 file_path = download_facebook(url, audio_only)
             elif platform == 'tiktok':
                 result = download_tiktok(url, audio_only)
+                if isinstance(result, tuple):
+                    file_path, title, uploader = result
+                else:
+                    file_path = result
+            elif platform == 'instagram':
+                result = download_instagram(url, audio_only)
                 if isinstance(result, tuple):
                     file_path, title, uploader = result
                 else:
@@ -555,6 +566,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     error_message += " تم تجاوز حد الطلبات من تيك توك. حاول لاحقاً."
                 else:
                     error_message += " مشكلة في تنزيل فيديو تيك توك. قد يكون محمي أو محذوف."
+            elif platform == 'instagram':
+                if "login" in str(download_error).lower():
+                    error_message += " يتطلب هذا المنشور تسجيل دخول إلى انستغرام."
+                elif "Private" in str(download_error):
+                    error_message += " هذا حساب خاص أو منشور محمي."
+                elif "not found" in str(download_error).lower():
+                    error_message += " المنشور غير موجود أو تم حذفه."
+                elif "rate limit" in str(download_error).lower():
+                    error_message += " تم تجاوز حد الطلبات من انستغرام. حاول لاحقاً."
+                elif "Checkpoint" in str(download_error):
+                    error_message += " انستغرام يطلب التحقق من الهوية."
+                else:
+                    error_message += " مشكلة في تنزيل منشور انستغرام. قد يكون محمي أو محذوف."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
@@ -610,9 +634,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
-        "- يوتيوب\n- تويتر\n- فيسبوك\n- تيك توك\n\n"
+        "- يوتيوب\n- تويتر\n- فيسبوك\n- تيك توك\n- انستغرام\n\n"
 "* 📥 لتنزيل الصوت 🎵 او الفيديو 🎥  .\n\n"
         "📂 **لعرض أرشيفك:** اكتب /archive\n\n"
+        "📸 **لتنزيل من انستغرام:** اكتب /instagram [رابط]\n\n"
         "المطور: @queex221"
     )
 
@@ -826,6 +851,71 @@ async def handle_file_access(update: Update, context: ContextTypes.DEFAULT_TYPE,
         logger.error(f"Error in file access: {e}")
         await update.message.reply_text("❌ حدث خطأ أثناء محاولة الوصول للملف.")
 
+# أمر Instagram
+async def instagram_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    
+    if not context.args:
+        await update.message.reply_text(
+            "📸 أمر انستغرام\n\n"
+            "الاستخدام: /instagram [رابط_انستغرام]\n\n"
+            "مثال:\n"
+            "/instagram https://www.instagram.com/p/ABC123/\n\n"
+            "أو يمكنك فقط إرسال رابط انستغرام مباشرة إلى البوت 😊"
+        )
+        return
+    
+    url = context.args[0]
+    
+    # التحقق من أن الرابط من انستغرام
+    if not detect_instagram_url(url):
+        await update.message.reply_text("❌ هذا ليس رابط انستغرام صالح.")
+        return
+    
+    try:
+        # الحصول على معلومات المنشور أولاً
+        await update.message.reply_text("🔍 جاري فحص رابط انستغرام...")
+        
+        post_info = get_instagram_info(url)
+        
+        if post_info and post_info['title'] != 'Instagram Post':
+            info_text = f"📸 معلومات المنشور:\n\n"
+            info_text += f"📝 الوصف: {post_info['title'][:50]}...\n" if len(post_info['title']) > 50 else f"📝 الوصف: {post_info['title']}\n"
+            info_text += f"👤 المؤلف: @{post_info['uploader']}\n"
+            
+            if post_info['likes']:
+                info_text += f"❤️ الإعجابات: {post_info['likes']:,}\n"
+            if post_info['date']:
+                info_text += f"📅 التاريخ: {post_info['date']}\n"
+            
+            content_type = "فيديو" if post_info['is_video'] else "صورة"
+            info_text += f"📁 النوع: {content_type}\n"
+                
+            await update.message.reply_text(info_text)
+        else:
+            await update.message.reply_text("📸 رابط انستغرام جاهز للتنزيل!")
+        
+        # تخزين الرابط مؤقتاً
+        temp_id = store_temp_url(user.id, url, 'instagram')
+        
+        # إنشاء أزرار الاختيار
+        keyboard = [
+            [
+                InlineKeyboardButton("📸 محتوى", callback_data=f"video_{temp_id}"),
+                InlineKeyboardButton("🎵 صوت فقط", callback_data=f"audio_{temp_id}")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await update.message.reply_text(
+            "اختر نوع التنزيل:",
+            reply_markup=reply_markup
+        )
+        
+    except Exception as e:
+        logger.error(f"Instagram command error: {e}")
+        await update.message.reply_text("❌ حدث خطأ أثناء معالجة رابط انستغرام.")
+
 # أمر TikTok
 async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
@@ -911,7 +1001,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_users_sent = c.fetchone()[0]
 
     # إحصائيات حسب المنصة من الملفات المرسلة
-    platforms = ['youtube', 'twitter', 'facebook', 'tiktok']
+    platforms = ['youtube', 'twitter', 'facebook', 'tiktok', 'instagram']
     platform_stats = {}
 
     for platform in platforms:
@@ -958,6 +1048,7 @@ def main():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("archive", my_archive))
     application.add_handler(CommandHandler("tiktok", tiktok_command))
+    application.add_handler(CommandHandler("instagram", instagram_command))
     application.add_handler(CommandHandler("stats", stats))
 
     # معالجة الأزرار التفاعلية
