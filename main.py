@@ -1443,7 +1443,7 @@ def main():
     application.add_handler(CommandHandler("instagram", instagram_command))
     application.add_handler(CommandHandler("stats", stats))
     application.add_handler(CommandHandler("points", points_command))
-    application.add_handler(CommandHandler("نقاطي", points_command))
+    application.add_handler(CommandHandler("mypoints", points_command))
 
     # معالجة الأزرار التفاعلية
     application.add_handler(CallbackQueryHandler(lambda update, context: 
