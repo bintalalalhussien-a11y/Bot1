@@ -101,6 +101,17 @@ def init_db():
                   created_at TEXT,
                   FOREIGN KEY (user_id) REFERENCES user_points (user_id))''')
 
+    # إضافة القنوات الافتراضية إذا لم تكن موجودة
+    c.execute("SELECT COUNT(*) FROM required_channels")
+    channel_count = c.fetchone()[0]
+    
+    if channel_count == 0:
+        # إضافة قناة المطور
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("@bb_llbot", "قناة البوت الرسمية", "bb_llbot", 5, 1))
+
     conn.commit()
     conn.close()
 
@@ -261,6 +272,66 @@ def get_user_referral_info(user_id):
         'referral_count': referral_count,
         'referral_points': referral_points
     }
+
+def get_available_channels():
+    """الحصول على القنوات المتاحة للاشتراك"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("""SELECT channel_id, channel_name, channel_username, points_reward 
+                 FROM required_channels 
+                 WHERE is_active = 1""")
+    channels = c.fetchall()
+    
+    conn.close()
+    return channels
+
+def check_user_subscription(user_id, channel_id):
+    """التحقق من اشتراك المستخدم في قناة معينة"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    c.execute("""SELECT id FROM user_subscriptions 
+                 WHERE user_id = ? AND channel_id = ?""", (user_id, channel_id))
+    subscription = c.fetchone()
+    
+    conn.close()
+    return subscription is not None
+
+def record_subscription(user_id, channel_id, points_earned):
+    """تسجيل اشتراك المستخدم في قناة وإضافة النقاط"""
+    conn = sqlite3.connect('downloads.db')
+    c = conn.cursor()
+    
+    # تسجيل الاشتراك
+    c.execute("""INSERT INTO user_subscriptions 
+                 (user_id, channel_id, points_earned, subscribed_at) 
+                 VALUES (?, ?, ?, ?)""", 
+              (user_id, channel_id, points_earned, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    
+    conn.commit()
+    conn.close()
+    
+    # إضافة النقاط للمستخدم
+    add_points(user_id, points_earned, f"الاشتراك في قناة {channel_id}")
+
+async def check_subscription_status(bot, user_id, channel_username):
+    """التحقق من حالة اشتراك المستخدم في قناة"""
+    try:
+        # إزالة @ من اسم المستخدم إذا كان موجوداً
+        if channel_username.startswith('@'):
+            channel_username = channel_username[1:]
+        
+        member = await bot.get_chat_member(f"@{channel_username}", user_id)
+        
+        # التحقق من حالة العضوية
+        if member.status in ['member', 'administrator', 'creator']:
+            return True
+        else:
+            return False
+    except Exception as e:
+        logger.warning(f"Error checking subscription for user {user_id} in channel @{channel_username}: {e}")
+        return False
 
 # تخزين رابط مؤقت وإرجاع المعرف
 def store_temp_url(user_id, url, platform):
@@ -1411,20 +1482,99 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         await query.edit_message_text(referral_msg, parse_mode='Markdown', reply_markup=reply_markup)
         
     elif query.data == "earn_from_channels":
-        # هنا يمكن إضافة قائمة القنوات المطلوبة للاشتراك
-        channels_msg = f"📺 **اكسب نقاط من الاشتراك في القنوات:**\n\n"
-        channels_msg += f"💰 5 نقاط لكل قناة تشترك بها\n\n"
-        channels_msg += f"🔜 **قريباً:**\n"
-        channels_msg += f"سنضيف قائمة القنوات المتاحة للاشتراك\n"
-        channels_msg += f"وآلية التحقق من الاشتراك تلقائياً\n\n"
-        channels_msg += f"📢 ترقب التحديثات!"
+        # الحصول على القنوات المتاحة
+        available_channels = get_available_channels()
         
-        keyboard = [
-            [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
-        ]
+        if not available_channels:
+            channels_msg = f"📺 **لا توجد قنوات متاحة حالياً**\n\n"
+            channels_msg += f"🔜 ترقب إضافة قنوات جديدة قريباً!"
+            
+            keyboard = [
+                [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
+            ]
+        else:
+            channels_msg = f"📺 **اكسب نقاط من الاشتراك في القنوات:**\n\n"
+            channels_msg += f"💰 احصل على نقاط مقابل الاشتراك في القنوات التالية:\n\n"
+            
+            keyboard = []
+            for channel_id, channel_name, channel_username, points_reward in available_channels:
+                # التحقق من اشتراك المستخدم السابق
+                is_subscribed = check_user_subscription(user.id, channel_id)
+                
+                if is_subscribed:
+                    channels_msg += f"✅ {channel_name} - تم الاشتراك\n"
+                else:
+                    channels_msg += f"📺 {channel_name} - {points_reward} نقاط\n"
+                    channels_msg += f"   👆 اشترك ثم اضغط 'تحقق من الاشتراك'\n\n"
+                    
+                    # إضافة أزرار للقناة
+                    channel_button = InlineKeyboardButton(
+                        f"📺 {channel_name}", 
+                        url=f"https://t.me/{channel_username}"
+                    )
+                    check_button = InlineKeyboardButton(
+                        f"✅ تحقق من الاشتراك", 
+                        callback_data=f"check_sub_{channel_username}"
+                    )
+                    keyboard.append([channel_button])
+                    keyboard.append([check_button])
+            
+            # إضافة زر العودة
+            keyboard.append([InlineKeyboardButton("↩️ العودة", callback_data="earn_points")])
+        
         reply_markup = InlineKeyboardMarkup(keyboard)
-        
         await query.edit_message_text(channels_msg, reply_markup=reply_markup)
+        
+    elif query.data.startswith("check_sub_"):
+        # التحقق من الاشتراك في قناة معينة
+        channel_username = query.data.replace("check_sub_", "")
+        
+        # البحث عن معلومات القناة
+        available_channels = get_available_channels()
+        channel_info = None
+        
+        for channel_id, channel_name, ch_username, points_reward in available_channels:
+            if ch_username == channel_username:
+                channel_info = (channel_id, channel_name, ch_username, points_reward)
+                break
+        
+        if not channel_info:
+            await query.edit_message_text("❌ لم يتم العثور على معلومات القناة.")
+            return
+        
+        channel_id, channel_name, ch_username, points_reward = channel_info
+        
+        # التحقق من الاشتراك السابق
+        if check_user_subscription(user.id, channel_id):
+            await query.answer("✅ أنت مشترك بالفعل في هذه القناة!", show_alert=True)
+            return
+        
+        # التحقق من حالة الاشتراك
+        is_subscribed = await check_subscription_status(context.bot, user.id, ch_username)
+        
+        if is_subscribed:
+            # تسجيل الاشتراك وإضافة النقاط
+            record_subscription(user.id, channel_id, points_reward)
+            current_points = get_user_points(user.id)
+            
+            success_msg = f"🎉 تهانينا! تم تأكيد اشتراكك في {channel_name}\n\n"
+            success_msg += f"💰 تم إضافة {points_reward} نقاط إلى رصيدك\n"
+            success_msg += f"🔹 رصيدك الحالي: {current_points} نقطة\n\n"
+            success_msg += f"شكراً لك على الاشتراك! 💙"
+            
+            keyboard = [
+                [InlineKeyboardButton("📺 قنوات أخرى", callback_data="earn_from_channels")],
+                [InlineKeyboardButton("💰 عرض رصيدي", callback_data="show_points")]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await query.edit_message_text(success_msg, reply_markup=reply_markup)
+        else:
+            await query.answer(
+                f"❌ لم يتم العثور على اشتراكك في {channel_name}.\n"
+                "تأكد من الاشتراك أولاً ثم حاول مرة أخرى.",
+                show_alert=True
+            )
 
 def main():
     # استبدل TOKEN بمفتاح API الخاص ببوتك
