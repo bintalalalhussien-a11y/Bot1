@@ -367,7 +367,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         platform = detect_platform(resolved_url)
 
         if not platform:
-            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر، فيسبوك، تيك توك أو انستغرام.")
+            await update.message.reply_text("❌ المنصة غير مدعومة. الرجاء إرسال رابط من يوتيوب، تويتر، فيسبوك، تيك توك أو انستغرام.\n\n📸 لانستغرام: يدعم جميع أنواع المنشورات (صور، فيديوهات، ريلز، IGTV، ستوريز)")
             return
 
         # تخزين الرابط مؤقتاً والحصول على معرف قصير
@@ -582,9 +582,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 elif "All Instagram download methods failed" in str(download_error):
                     error_message += " فشلت جميع طرق التنزيل المتاحة. قد يكون المنشور محمي أو انستغرام يحجب الوصول مؤقتاً."
                 elif "Could not extract shortcode" in str(download_error):
-                    error_message += " رابط انستغرام غير صالح. تأكد من الرابط."
+                    error_message += " رابط انستغرام غير صالح. تأكد من الرابط (يدعم: منشورات، ريلز، IGTV، ستوريز)."
+                elif "temporarily unavailable" in str(download_error).lower():
+                    error_message += " المحتوى غير متاح مؤقتاً. حاول مرة أخرى لاحقاً."
                 else:
-                    error_message += f" مشكلة في تنزيل منشور انستغرام. جاري المحاولة بطرق بديلة..."
+                    error_message += " مشكلة في تنزيل محتوى انستغرام. البوت يدعم جميع أشكال المحتوى (صور، فيديوهات، ريلز، IGTV)."
             else:
                 error_message += " الرجاء المحاولة لاحقاً أو التحقق من الرابط."
 
@@ -640,8 +642,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "مرحبًا! 👋 أنا بوت تنزيل الفيديوهات.\n\n"
         "ما عليك سوى إرسال رابط فيديو من:\n"
-        "- يوتيوب\n- تويتر\n- فيسبوك\n- تيك توك\n- انستغرام\n\n"
-"* 📥 لتنزيل الصوت 🎵 او الفيديو 🎥  .\n\n"
+        "- يوتيوب 🎥\n- تويتر 🐦\n- فيسبوك 📘\n- تيك توك 🎵\n- انستغرام 📸 (جميع الأنواع)\n\n"
+        "📸 **انستغرام يدعم:**\n"
+        "• المنشورات العادية\n• الريلز (Reels)\n• فيديوهات IGTV\n• الصور والألبومات\n• الستوريز\n\n"
+        "* 📥 لتنزيل الصوت 🎵 او الفيديو 🎥\n\n"
         "📂 **لعرض أرشيفك:** اكتب /archive\n\n"
         "📸 **لتنزيل من انستغرام:** اكتب /instagram [رابط]\n\n"
         "المطور: @queex221"
