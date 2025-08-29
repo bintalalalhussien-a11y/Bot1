@@ -111,6 +111,32 @@ def init_db():
                      (channel_id, channel_name, channel_username, points_reward, is_active) 
                      VALUES (?, ?, ?, ?, ?)""", 
                   ("@bb_llbot", "قناة البوت الرسمية", "bb_llbot", 5, 1))
+        
+        # إضافة القنوات الجديدة
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("+dYOtTDLiUL40MjA0", "قناة خاصة 1", "+dYOtTDLiUL40MjA0", 5, 1))
+        
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("+9jPcyhPY9hQ5YjY0", "قناة خاصة 2", "+9jPcyhPY9hQ5YjY0", 5, 1))
+        
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("+s90_Jkl_1R81OThk", "قناة خاصة 3", "+s90_Jkl_1R81OThk", 5, 1))
+        
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("@AMZN_global", "قناة Amazon Global", "AMZN_global", 5, 1))
+        
+        c.execute("""INSERT OR IGNORE INTO required_channels 
+                     (channel_id, channel_name, channel_username, points_reward, is_active) 
+                     VALUES (?, ?, ?, ?, ?)""", 
+                  ("@Dongfeng_motors", "قناة Dongfeng Motors", "Dongfeng_motors", 5, 1))
 
     conn.commit()
     conn.close()
