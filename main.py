@@ -106,37 +106,35 @@ def init_db():
     channel_count = c.fetchone()[0]
 
     if channel_count == 0:
-        # إضافة قناة المطور
-        c.execute("""INSERT OR IGNORE INTO required_channels 
-                     (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("@bb_llbot", "قناة البوت الرسمية", "bb_llbot", 5, 1))
+        # إضافة القنوات الافتراضية
+        default_channels = [
+            ("@bb_llbot", "قناة البوت الرسمية", "bb_llbot", 5, 1),
+            ("+dYOtTDLiUL40MjA0", "قناة خاصة 1", "+dYOtTDLiUL40MjA0", 5, 1),
+            ("+9jPcyhPY9hQ5YjY0", "قناة خاصة 2", "+9jPcyhPY9hQ5YjY0", 5, 1),
+            ("+s90_Jkl_1R81OThk", "قناة خاصة 3", "+s90_Jkl_1R81OThk", 5, 1),
+            ("@AMZN_global", "قناة Amazon Global", "AMZN_global", 5, 1),
+            ("@Dongfeng_motors", "قناة Dongfeng Motors", "Dongfeng_motors", 5, 1)
+        ]
         
-        # إضافة القنوات الجديدة
+        for channel_data in default_channels:
+            c.execute("""INSERT OR IGNORE INTO required_channels 
+                         (channel_id, channel_name, channel_username, points_reward, is_active) 
+                         VALUES (?, ?, ?, ?, ?)""", channel_data)
+    
+    # التأكد من وجود جميع القنوات المطلوبة حتى لو كان العدد أكبر من 0
+    required_channels_list = [
+        ("@bb_llbot", "قناة البوت الرسمية", "bb_llbot", 5, 1),
+        ("+dYOtTDLiUL40MjA0", "قناة خاصة 1", "+dYOtTDLiUL40MjA0", 5, 1),
+        ("+9jPcyhPY9hQ5YjY0", "قناة خاصة 2", "+9jPcyhPY9hQ5YjY0", 5, 1),
+        ("+s90_Jkl_1R81OThk", "قناة خاصة 3", "+s90_Jkl_1R81OThk", 5, 1),
+        ("@AMZN_global", "قناة Amazon Global", "AMZN_global", 5, 1),
+        ("@Dongfeng_motors", "قناة Dongfeng Motors", "Dongfeng_motors", 5, 1)
+    ]
+    
+    for channel_data in required_channels_list:
         c.execute("""INSERT OR IGNORE INTO required_channels 
                      (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("+dYOtTDLiUL40MjA0", "قناة خاصة 1", "+dYOtTDLiUL40MjA0", 5, 1))
-        
-        c.execute("""INSERT OR IGNORE INTO required_channels 
-                     (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("+9jPcyhPY9hQ5YjY0", "قناة خاصة 2", "+9jPcyhPY9hQ5YjY0", 5, 1))
-        
-        c.execute("""INSERT OR IGNORE INTO required_channels 
-                     (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("+s90_Jkl_1R81OThk", "قناة خاصة 3", "+s90_Jkl_1R81OThk", 5, 1))
-        
-        c.execute("""INSERT OR IGNORE INTO required_channels 
-                     (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("@AMZN_global", "قناة Amazon Global", "AMZN_global", 5, 1))
-        
-        c.execute("""INSERT OR IGNORE INTO required_channels 
-                     (channel_id, channel_name, channel_username, points_reward, is_active) 
-                     VALUES (?, ?, ?, ?, ?)""", 
-                  ("@Dongfeng_motors", "قناة Dongfeng Motors", "Dongfeng_motors", 5, 1))
+                     VALUES (?, ?, ?, ?, ?)""", channel_data)
 
     conn.commit()
     conn.close()
@@ -1413,18 +1411,18 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     recent_transactions = c.fetchall()
     conn.close()
 
-    points_msg = f"💰 **رصيد نقاطك:**\n\n"
-    points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
+    points_msg = f"💰 رصيد نقاطك:\n\n"
+    points_msg += f"🔹 الرصيد الحالي: {user_data[2]} نقطة\n"
     points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
     points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
 
-    points_msg += f"🔗 **معلومات الإحالة:**\n"
-    points_msg += f"📋 كودك: `{referral_info['referral_code']}`\n"
+    points_msg += f"🔗 معلومات الإحالة:\n"
+    points_msg += f"📋 كودك: {referral_info['referral_code']}\n"
     points_msg += f"👥 عدد دعواتك: {referral_info['referral_count']}\n"
     points_msg += f"💎 نقاط من الإحالات: {referral_info['referral_points']}\n\n"
 
     if recent_transactions:
-        points_msg += "📊 **آخر المعاملات:**\n"
+        points_msg += "📊 آخر المعاملات:\n"
         for change, reason, date in recent_transactions:
             symbol = "+" if change > 0 else ""
             points_msg += f"• {symbol}{change} - {reason} ({date.split()[0]})\n"
@@ -1437,7 +1435,18 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
 
-    await update.message.reply_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
+    try:
+        await update.message.reply_text(points_msg, reply_markup=reply_markup)
+    except Exception as e:
+        # في حالة فشل الإرسال، جرب بدون تنسيق
+        logger.error(f"Error sending points message: {e}")
+        simple_msg = f"💰 رصيد نقاطك:\n\n"
+        simple_msg += f"🔹 الرصيد الحالي: {user_data[2]} نقطة\n"
+        simple_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
+        simple_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
+        simple_msg += f"📋 كود الإحالة: {referral_info['referral_code']}\n"
+        simple_msg += f"👥 عدد الدعوات: {referral_info['referral_count']}\n"
+        await update.message.reply_text(simple_msg, reply_markup=reply_markup)
 
 # معالج الأزرار الإضافية للنقاط
 async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1453,8 +1462,8 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         user_data = get_or_create_user_points(user.id, user.username)
         referral_info = get_user_referral_info(user.id)
 
-        points_msg = f"💰 **رصيد نقاطك:**\n\n"
-        points_msg += f"🔹 الرصيد الحالي: **{user_data[2]} نقطة**\n"
+        points_msg = f"💰 رصيد نقاطك:\n\n"
+        points_msg += f"🔹 الرصيد الحالي: {user_data[2]} نقطة\n"
         points_msg += f"🔹 إجمالي المكتسب: {user_data[3]} نقطة\n"
         points_msg += f"🔹 إجمالي المستخدم: {user_data[4]} نقطة\n\n"
 
@@ -1466,7 +1475,17 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
-        await query.edit_message_text(points_msg, parse_mode='Markdown', reply_markup=reply_markup)
+        try:
+            await query.edit_message_text(points_msg, reply_markup=reply_markup)
+        except Exception as e:
+            logger.error(f"Error editing points message: {e}")
+            await query.edit_message_text(
+                f"💰 رصيد نقاطك:\n\n"
+                f"الرصيد الحالي: {user_data[2]} نقطة\n"
+                f"إجمالي المكتسب: {user_data[3]} نقطة\n"
+                f"إجمالي المستخدم: {user_data[4]} نقطة",
+                reply_markup=reply_markup
+            )
 
     elif query.data == "earn_points":
         keyboard = [
@@ -1481,10 +1500,10 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         reply_markup = InlineKeyboardMarkup(keyboard)
 
         await query.edit_message_text(
-            "💡 **طرق كسب النقاط:**\n\n"
-            "🔗 **دعوة الأصدقاء** (3 نقاط لكل دعوة):\n"
+            "💡 طرق كسب النقاط:\n\n"
+            "🔗 دعوة الأصدقاء (3 نقاط لكل دعوة):\n"
             "شارك رابط الإحالة الخاص بك مع الأصدقاء\n\n"
-            "📺 **الاشتراك في القنوات** (5 نقاط لكل قناة):\n"
+            "📺 الاشتراك في القنوات (5 نقاط لكل قناة):\n"
             "اشترك في قنوات البوت واحصل على النقاط\n\n"
             "اختر الطريقة المناسبة لك:",
             reply_markup=reply_markup
@@ -1495,12 +1514,12 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         bot_username = context.bot.username
         referral_link = f"https://t.me/{bot_username}?start=ref_{referral_info['referral_code']}"
 
-        referral_msg = f"🔗 **رابط الإحالة الخاص بك:**\n\n"
-        referral_msg += f"`{referral_link}`\n\n"
-        referral_msg += f"💎 **مكافآتك:**\n"
+        referral_msg = f"🔗 رابط الإحالة الخاص بك:\n\n"
+        referral_msg += f"{referral_link}\n\n"
+        referral_msg += f"💎 مكافآتك:\n"
         referral_msg += f"• 3 نقاط لكل شخص يسجل عبر رابطك\n"
         referral_msg += f"• الشخص الجديد يحصل على 5 نقاط كبداية\n\n"
-        referral_msg += f"📊 **إحصائياتك:**\n"
+        referral_msg += f"📊 إحصائياتك:\n"
         referral_msg += f"👥 عدد الدعوات: {referral_info['referral_count']}\n"
         referral_msg += f"💰 النقاط المكتسبة: {referral_info['referral_points']}\n\n"
         referral_msg += "شارك الرابط مع أصدقائك واكسب النقاط! 🎉"
@@ -1510,21 +1529,26 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
-        await query.edit_message_text(referral_msg, parse_mode='Markdown', reply_markup=reply_markup)
+        try:
+            await query.edit_message_text(referral_msg, reply_markup=reply_markup)
+        except Exception as e:
+            logger.error(f"Error editing referral message: {e}")
+            simple_msg = f"🔗 رابط الإحالة:\n{referral_link}\n\nعدد الدعوات: {referral_info['referral_count']}\nالنقاط المكتسبة: {referral_info['referral_points']}"
+            await query.edit_message_text(simple_msg, reply_markup=reply_markup)
 
     elif query.data == "earn_from_channels":
         # الحصول على القنوات المتاحة
         available_channels = get_available_channels()
 
         if not available_channels:
-            channels_msg = f"📺 **لا توجد قنوات متاحة حالياً**\n\n"
+            channels_msg = f"📺 لا توجد قنوات متاحة حالياً\n\n"
             channels_msg += f"🔜 ترقب إضافة قنوات جديدة قريباً!"
 
             keyboard = [
                 [InlineKeyboardButton("↩️ العودة", callback_data="earn_points")]
             ]
         else:
-            channels_msg = f"📺 **اكسب نقاط من الاشتراك في القنوات:**\n\n"
+            channels_msg = f"📺 اكسب نقاط من الاشتراك في القنوات:\n\n"
             channels_msg += f"💰 احصل على نقاط مقابل الاشتراك في القنوات التالية:\n\n"
 
             keyboard = []
@@ -1554,7 +1578,12 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
             keyboard.append([InlineKeyboardButton("↩️ العودة", callback_data="earn_points")])
 
         reply_markup = InlineKeyboardMarkup(keyboard)
-        await query.edit_message_text(channels_msg, reply_markup=reply_markup)
+        try:
+            await query.edit_message_text(channels_msg, reply_markup=reply_markup)
+        except Exception as e:
+            logger.error(f"Error editing channels message: {e}")
+            simple_msg = f"📺 القنوات المتاحة:\n\n{len(available_channels)} قناة متاحة للاشتراك"
+            await query.edit_message_text(simple_msg, reply_markup=reply_markup)
 
     elif query.data.startswith("check_sub_"):
         # التحقق من الاشتراك في قناة معينة
