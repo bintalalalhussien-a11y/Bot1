@@ -35,3 +35,6 @@ author = 29548902
 [[workflows.workflow.tasks]]
 task = "workflow.run"
 args = "Run Bot"
+
+[agent]
+expertMode = true
