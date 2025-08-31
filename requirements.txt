@@ -5,4 +5,4 @@ instaloader
 requests
 telegram
 Pillow
-Pillow
+python-dotenv

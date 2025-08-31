@@ -2,6 +2,10 @@ import os
 import logging
 import re
 from datetime import datetime
+from dotenv import load_dotenv
+
+# تحميل متغيرات البيئة من ملف .env
+load_dotenv()
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes, CallbackQueryHandler
 from yt_dlp import YoutubeDL
@@ -1344,9 +1348,9 @@ async def tiktok_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.message.from_user
 
-    # تحقق إذا كان المستخدم مشرفًا (يمكنك تعديل الشرط حسب الحاجة)
-    YOUR_ADMIN_USER_ID = 7378995491 # استبدل بقيمة ID حسابك
-    if user.id != YOUR_ADMIN_USER_ID:
+    # تحقق إذا كان المستخدم مشرفًا
+    admin_id = os.getenv('ADMIN_USER_ID', '7378995491')
+    if user.id != int(admin_id):
         await update.message.reply_text("❌ هذا الأمر متاح للمشرفين فقط.")
         return
 
