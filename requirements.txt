@@ -6,3 +6,4 @@ requests
 telegram
 Pillow
 python-dotenv
+python-dotenv
