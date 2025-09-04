@@ -7,3 +7,8 @@ telegram
 Pillow
 python-dotenv
 python-dotenv
+python-dotenv
+python-telegram-bot
+requests
+schedule
+yt-dlp

@@ -1,6 +1,10 @@
 import os
 import logging
 import re
+import sys
+import time
+import threading
+import schedule
 from datetime import datetime
 from dotenv import load_dotenv
 
@@ -60,8 +64,8 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS user_points
                  (user_id INTEGER PRIMARY KEY,
                   username TEXT,
-                  points INTEGER DEFAULT 5,
-                  total_earned INTEGER DEFAULT 5,
+                  points INTEGER DEFAULT 10,
+                  total_earned INTEGER DEFAULT 10,
                   total_spent INTEGER DEFAULT 0,
                   referral_code TEXT UNIQUE,
                   referred_by INTEGER,
@@ -162,21 +166,21 @@ def get_or_create_user_points(user_id, username):
     user = c.fetchone()
 
     if not user:
-        # إنشاء حساب جديد برصيد افتتاحي 5 نقاط
+        # إنشاء حساب جديد برصيد افتتاحي 10 نقاط
         referral_code = generate_referral_code(user_id)
         c.execute("""INSERT INTO user_points 
                      (user_id, username, points, total_earned, total_spent, referral_code, join_date) 
-                     VALUES (?, ?, 5, 5, 0, ?, ?)""", 
+                     VALUES (?, ?, 10, 10, 0, ?, ?)""", 
                   (user_id, username, referral_code, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
 
         # تسجيل النقاط الافتتاحية
         c.execute("""INSERT INTO points_history 
                      (user_id, points_change, reason, created_at) 
-                     VALUES (?, 5, 'رصيد افتتاحي', ?)""", 
+                     VALUES (?, 10, 'رصيد افتتاحي', ?)""", 
                   (user_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
 
         conn.commit()
-        user = (user_id, username, 5, 5, 0, referral_code, None, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        user = (user_id, username, 10, 10, 0, referral_code, None, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
     conn.close()
     return user
@@ -1640,34 +1644,73 @@ async def points_button_handler(update: Update, context: ContextTypes.DEFAULT_TY
                 show_alert=True
             )
 
+# متغير عام للتحكم في إعادة التشغيل
+should_restart = False
+
+def restart_bot():
+    """وظيفة لإعادة تشغيل البوت"""
+    global should_restart
+    should_restart = True
+    print("⏰ تم جدولة إعادة تشغيل البوت...")
+
+def schedule_restart():
+    """جدولة إعادة التشغيل كل ساعة"""
+    schedule.every().hour.do(restart_bot)
+    
+    while True:
+        schedule.run_pending()
+        time.sleep(60)  # فحص كل دقيقة
+
 def main():
-    # استبدل TOKEN بمفتاح API الخاص ببوتك
-    token = os.getenv('TELEGRAM_BOT_TOKEN')
-    if not token:
-        print("❌ Please set TELEGRAM_BOT_TOKEN environment variable")
-        return
+    global should_restart
+    
+    while True:
+        # استبدل TOKEN بمفتاح API الخاص ببوتك
+        token = os.getenv('TELEGRAM_BOT_TOKEN')
+        if not token:
+            print("❌ Please set TELEGRAM_BOT_TOKEN environment variable")
+            return
 
-    # إنشاء التطبيق
-    application = Application.builder().token(token).build()
+        # إنشاء التطبيق
+        application = Application.builder().token(token).build()
 
-    # الأوامر
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("archive", my_archive))
-    application.add_handler(CommandHandler("tiktok", tiktok_command))
-    application.add_handler(CommandHandler("instagram", instagram_command))
-    application.add_handler(CommandHandler("stats", stats))
-    application.add_handler(CommandHandler("points", points_command))
-    application.add_handler(CommandHandler("mypoints", points_command))
+        # الأوامر
+        application.add_handler(CommandHandler("start", start))
+        application.add_handler(CommandHandler("archive", my_archive))
+        application.add_handler(CommandHandler("tiktok", tiktok_command))
+        application.add_handler(CommandHandler("instagram", instagram_command))
+        application.add_handler(CommandHandler("stats", stats))
+        application.add_handler(CommandHandler("points", points_command))
+        application.add_handler(CommandHandler("mypoints", points_command))
 
-    # معالجة الأزرار التفاعلية
-    application.add_handler(CallbackQueryHandler(button_handler))
+        # معالجة الأزرار التفاعلية
+        application.add_handler(CallbackQueryHandler(button_handler))
 
-    # معالجة الرسائل
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+        # معالجة الرسائل
+        application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
-    # بدء البوت
-    print("🚀 Bot is starting...")
-    application.run_polling()
+        # بدء مؤشر الجدولة في خيط منفصل
+        scheduler_thread = threading.Thread(target=schedule_restart, daemon=True)
+        scheduler_thread.start()
+
+        # بدء البوت
+        print("🚀 Bot is starting...")
+        print("⏰ Auto-restart scheduled every hour")
+        
+        try:
+            should_restart = False
+            application.run_polling(stop_signals=None)
+        except Exception as e:
+            print(f"❌ Bot error: {e}")
+            
+        # التحقق من إعادة التشغيل
+        if should_restart:
+            print("🔄 Restarting bot...")
+            time.sleep(2)  # انتظار قصير قبل إعادة التشغيل
+            continue
+        else:
+            print("🛑 Bot stopped")
+            break
 
 if __name__ == '__main__':
     # إنشاء مجلد التنزيلات إذا لم يكن موجودًا
